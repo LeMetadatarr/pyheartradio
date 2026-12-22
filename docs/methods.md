@@ -77,11 +77,16 @@ Retrieve episodes for a podcast.
 | Parameter | Type | Description |
 |---|---|---|
 | `podcast_id` | `int` | The numeric iHeartRadio podcast ID |
+| `max_results` | `int` or `None` | The most episodes to give. The default, `None`, gives all of them |
 
-**One HTTP call per episode** (episode list + per-episode stream URL lookup).
+**Cost:** one HTTP call for each page of 20 episodes, and one for each episode
+(the stream URL lookup). Without `max_results`, a podcast with 500 episodes
+takes 525 calls. Set `max_results`, or stop the loop early, to limit the cost.
+The iterator asks for a page, and the stream URLs of that page, only when it
+reaches that page.
 
 ```python
-for ep in client.get_podcast_episodes(podcast.id):
+for ep in client.get_podcast_episodes(podcast.id, max_results=10):
     print(ep.title, ep.stream)
 ```
 
@@ -165,7 +170,7 @@ print(len(results.stations), "stations,", len(results.podcasts), "podcasts")
 
 ---
 
-## `get_now_playing(station_id)` → `NowPlaying`
+## `get_now_playing(station_id)` → `NowPlaying` or `None`
 
 Return what is currently on air for a live station.
 
@@ -173,15 +178,19 @@ Return what is currently on air for a live station.
 |---|---|---|
 | `station_id` | `int` | The numeric iHeartRadio station ID from a `search_stations()` result |
 
+The result is `None` when the station has no metadata (HTTP 204 or 410). Check
+it before you read a field.
+
 ```python
 station = next(client.search_stations("WNYC"))
 np = client.get_now_playing(station.id)
-print(np.artist, "—", np.title)
+if np is not None:
+    print(np.artist, "—", np.title)
 ```
 
 ---
 
-## `get_track(track_id)` → `Track`
+## `get_track(track_id)` → `Track` or `None`
 
 Fetch a track directly by its iHeartRadio ID, without running a search.
 
@@ -189,9 +198,13 @@ Fetch a track directly by its iHeartRadio ID, without running a search.
 |---|---|---|
 | `track_id` | `int` | The numeric iHeartRadio track ID |
 
+The result is `None` when the API has no track with the ID. An ID out of range
+raises `requests.HTTPError` (HTTP 400).
+
 ```python
 track = client.get_track(555)
-print(track.title, track.artist)
+if track is not None:
+    print(track.title, track.artist)
 ```
 
 ---
@@ -228,7 +241,9 @@ for artist in client.get_similar_artists(100):
 
 ## Error handling
 
-All methods raise standard `requests` exceptions on network or HTTP errors:
+All methods raise standard `requests` exceptions on network or HTTP errors,
+and `pyheartradio.IHeartRadioError` for a reply that cannot be read. The two
+exceptions to this are the `None` results of `get_now_playing()` and `get_track()`.
 
 | Exception | When |
 |---|---|
