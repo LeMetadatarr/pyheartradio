@@ -37,7 +37,8 @@ class IHeartRadio:
     """Client for the iHeartRadio public API.
 
     All search methods return iterators of typed dataclass instances.
-    The client reuses a single :class:`requests.Session` across calls and
+    The client reuses a single :class:`requests.Session` (a
+    ``CloudflareSession`` when ``unblock_requests`` is installed) across calls and
     fetches per-item detail URLs in parallel to minimise latency.
 
     Parameters
@@ -69,12 +70,10 @@ class IHeartRadio:
         self.max_workers = max_workers
         try:
             from unblock_requests import CloudflareSession
-
-            self.session = CloudflareSession(
-                env_prefix="PYHEARTRADIO", wayback_fallback=True
-            )
-        except Exception:
+        except ImportError:
             self.session = requests.Session()
+        else:
+            self.session = CloudflareSession(env_prefix="PYHEARTRADIO", wayback_fallback=True)
 
     # ------------------------------------------------------------------
     # Internal helpers

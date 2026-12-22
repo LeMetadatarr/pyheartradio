@@ -17,6 +17,7 @@ client = IHeartRadio(timeout=10)
 | `max_workers` | `int` | `6` | Thread pool size for parallel detail fetches (see [Advanced usage](advanced.md)) |
 
 The client creates a single `requests.Session` that is reused for all calls.
+With the `antibot` extra, it is an `unblock_requests.CloudflareSession`.
 To use a custom session (e.g. with proxy settings or retry adapters) assign
 it directly after construction:
 

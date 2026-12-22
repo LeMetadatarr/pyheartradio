@@ -66,7 +66,7 @@ See [docs/metadatarr.md](docs/metadatarr.md) for the full integration guide.
 
 ## Caching
 
-The client uses a plain `requests.Session`. Station stream URLs are extremely stable (years-long TTL). To add caching, attach an adapter before searching:
+The client uses a plain `requests.Session`, or `unblock_requests.CloudflareSession` when the `antibot` extra is installed. Station stream URLs are extremely stable (years-long TTL). To add caching, attach an adapter before searching:
 
 ```python
 import requests_cache
