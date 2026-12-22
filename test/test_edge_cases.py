@@ -143,9 +143,9 @@ class TestParallel:
         assert results[1] == (3, 3)
         assert any("fetch failed" in r.message for r in caplog.records)
 
-    def test_all_items_fail_returns_empty(self, client):
-        results = client._parallel(lambda x: (_ for _ in ()).throw(RuntimeError()), [1, 2])
-        assert results == []
+    def test_all_items_fail_raises(self, client):
+        with pytest.raises(RuntimeError):
+            client._parallel(lambda x: (_ for _ in ()).throw(RuntimeError()), [1, 2])
 
 
 # ---------------------------------------------------------------------------
@@ -159,7 +159,7 @@ class TestMaxResults:
         def intercepting_get(url, params=None):
             if not captured:
                 captured["params"] = params
-            return {"results": {}}
+            return {"results": dict.fromkeys(("stations", "artists", "tracks", "playlists", "podcasts"), [])}
         with patch.object(client, "_get", side_effect=intercepting_get):
             try:
                 list(getattr(client, method_name)(*args, **kwargs))
@@ -247,7 +247,7 @@ def test_get_artist_albums_data_key(client):
 
 
 def test_get_artist_albums_empty_response(client):
-    with patch.object(client.session, "get", return_value=_resp({})):
+    with patch.object(client.session, "get", return_value=_resp({"meta": {}, "data": [], "links": {}})):
         albums = list(client.get_artist_albums(1))
     assert albums == []
 
@@ -274,7 +274,7 @@ def test_get_similar_artists_data_key(client):
 
 
 def test_get_similar_artists_empty_response(client):
-    with patch.object(client.session, "get", return_value=_resp({})):
+    with patch.object(client.session, "get", return_value=_resp({"similarArtists": None})):
         assert list(client.get_similar_artists(1)) == []
 
 
