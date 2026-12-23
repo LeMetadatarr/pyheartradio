@@ -26,7 +26,9 @@ print(f"{'-'*35}  {'-'*40}")
 
 for station in stations:
     np = client.get_now_playing(station.id)
-    if np.title and np.artist:
+    if np is None:
+        now = "(no metadata)"
+    elif np.title and np.artist:
         now = f"{np.artist} — {np.title}"
         if np.duration:
             mins, secs = divmod(np.duration, 60)
@@ -41,7 +43,7 @@ for station in stations:
 print()
 print("First station as metadatarr Signals:")
 np = client.get_now_playing(stations[0].id)
-if np.title:
+if np and np.title:
     sig = np.to_signals()
     for k, v in sig.items():
         print(f"  {k}: {v!r}")

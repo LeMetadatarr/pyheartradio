@@ -115,21 +115,24 @@ def cached_stream(station_id: int) -> str:
     return _stream_cache.get(station_id, "")
 ```
 
-## Iterating vs materializing
+## Iterating and requests
 
-Search methods return lazy iterators. No HTTP calls are made until you
-start consuming them. This means you can `break` early and avoid unnecessary
-requests:
+Search methods return iterators. No HTTP call is made until you read the first
+item.
+
+`search_stations` and `search_artist` then make the search call and all the
+detail calls of `max_results` results before they give the first item. A `break`
+saves no request. To make fewer requests, lower `max_results`:
 
 ```python
-# Only fetches stream URLs until we find a working station
-for station in client.search_stations("rock"):
+for station in client.search_stations("rock", max_results=3):
     if "hls" in station.stream:
         print("Found HLS stream:", station.stream)
         break
 ```
 
-Calling `list()` on the iterator fetches all results at once.
+`get_podcast_episodes` asks for one page at a time, so a `break` there saves the
+later pages.
 
 ## Reusing a client
 
