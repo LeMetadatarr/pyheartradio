@@ -449,3 +449,88 @@ def test_a_transport_error_with_a_reply_below_400_has_no_status(call, status):
 def test_a_nan_date_costs_no_album():
     albums = client(lambda *a: reply('{"data": [{"id": 1, "releaseDate": NaN, "year": 1999}]}')).get_artist_albums(1)
     assert [(a.id, a.year) for a in albums] == [(1, 1999)]
+
+
+def reply_of(status, headers=True):
+    response = requests.Response()
+    response.status_code = status
+    if not headers:
+        response.headers = None
+    return response
+
+
+@pytest.mark.parametrize("call", CALLS)
+def test_a_session_that_raises_a_package_error_gives_one_that_pickles(call):
+    first = pyheartradio.errors.also(Unavailable, requests.Timeout)("inner")
+    error = raised(call, fail(first))
+    assert isinstance(error, requests.Timeout)
+    assert type(pickle.loads(pickle.dumps(error))) is type(error)
+
+
+@pytest.mark.parametrize("call", CALLS)
+def test_errno_is_kept(call):
+    error = raised(call, fail(ConnectionResetError(104, "reset")))
+    assert isinstance(error, ConnectionResetError) and error.errno == 104 and error.strerror == "reset"
+
+
+@pytest.mark.parametrize("call", CALLS)
+@pytest.mark.parametrize("status,kind", [(302, Unavailable), (401, AccessDenied), (500, Unavailable)])
+def test_an_error_of_get_that_carries_a_reply_keeps_it(call, status, kind):
+    reply_held = reply_of(status)
+    error = raised(call, fail(requests.HTTPError("hook", response=reply_held)))
+    assert isinstance(error, kind) and error.status == status and error.response is reply_held
+
+
+@pytest.mark.parametrize("call", CALLS)
+def test_a_reply_without_headers(call):
+    class Bare(requests.Response):
+        def raise_for_status(self):
+            raise requests.HTTPError("refused", response=self)
+
+    response = Bare()
+    response.status_code, response.headers = 429, None
+    error = raised(call, lambda *a: response)
+    assert isinstance(error, Unavailable) and error.status == 429
+
+
+def fail(error):
+    def answer(*args):
+        raise error
+
+    return answer
+
+
+def pages(*bodies):
+    """The episode pages *bodies*, one per request of the list."""
+    queue = list(bodies)
+
+    def answer(url, params):
+        return reply(body_for(url, params)) if "podcast/episodes/" in url else reply(queue.pop(0))
+
+    return answer
+
+
+def page(*items, next=None):
+    return {"data": list(items), "links": {"next": next} if next else {}}
+
+
+def test_a_page_with_nothing_readable_is_passed_over():
+    answer = pages(page({}, next="a"), page({"id": 2}))
+    assert [e.id for e in client(answer).get_podcast_episodes(1)] == [2]
+
+
+def test_two_pages_with_nothing_readable_raise():
+    answer = pages(page({}, next="a"), page({}, next="b"), page({"id": 3}))
+    with pytest.raises(UnreadableReply):
+        list(client(answer).get_podcast_episodes(1))
+
+
+def test_a_bad_last_page_after_items_ends_the_list(caplog):
+    answer = pages(page({"id": 1}, next="a"), page({}))
+    assert [e.id for e in client(answer).get_podcast_episodes(1)] == [1]
+    assert "page" in caplog.text
+
+
+def test_a_bad_only_page_raises():
+    with pytest.raises(UnreadableReply):
+        list(client(pages(page({}))).get_podcast_episodes(1))
