@@ -5,6 +5,7 @@ import logging
 import pathlib
 import pickle
 import random
+import sys
 
 import pytest
 import requests
@@ -169,7 +170,10 @@ def test_the_attributes_of_a_refusal(status, value, seconds):
                                         ("[" * 100000 + "]" * 100000, RecursionError)])
 def test_a_reply_too_large_to_read_is_unreadable(call, text, kind):
     error = raised(call, lambda *a: reply(text))
-    assert isinstance(error, UnreadableReply) and isinstance(error, kind) and error.status == 200
+    assert isinstance(error, UnreadableReply)
+    # from 3.14 json reads the nesting, and the layout is then refused
+    if kind is ValueError or sys.version_info < (3, 14):
+        assert isinstance(error, kind) and error.status == 200
     _copies(error)
 
 
