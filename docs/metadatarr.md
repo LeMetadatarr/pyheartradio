@@ -1,163 +1,78 @@
-# metadatarr integration
+# metadatarr
+<!-- agent-hint
+covers: external ids, signals and metadatarr
+source: pyheartradio/models.py
+generated: no
+verify: python ../.github/scripts/check_examples.py
+see: index.md
+-->
 
-pyheartradio is designed to plug into the metadatarr entity/resolution layer
-with zero glue code.  Every model exposes `to_external_ids()` and
-`to_signals()` that map directly onto mediavocab's `ExternalIds` and `Signals`.
+The models give dictionaries for [`mediavocab`](https://github.com/OpenVoiceOS/mediavocab), which [metadatarr](https://github.com/LeMetadatarr/metadatarr) uses. Install `mediavocab` and `metadatarr` for the examples that import them.
 
-## Canonical IDs
+## External ids
 
-iHeartRadio uses plain numeric IDs.  They land in `ExternalIds.extra` under
-these keys:
+| Model | Keys of `to_external_ids()` |
+| :--- | :--- |
+| `Station` | `iheart_station_id`, `stream_url` |
+| `NowPlaying` | `iheart_station_id` |
+| `Podcast` | `iheart_podcast_id` |
+| `PodcastEpisode` | `iheart_episode_id`, `iheart_podcast_id`, `stream_url` |
+| `Track` | `iheart_track_id`, `iheart_artist_id` |
+| `Album` | `iheart_album_id`, `iheart_artist_id` |
+| `Artist` | `iheart_artist_id` |
+| `Playlist` | `iheart_playlist_id` |
 
-| Entity | Key | Example |
-|---|---|---|
-| Station | `iheart_station_id` | `"7556"` |
-| Podcast | `iheart_podcast_id` | `"1234"` |
-| Episode | `iheart_episode_id` | `"9999"` |
-| Artist | `iheart_artist_id` | `"100"` |
-| Track | `iheart_track_id` | `"555"` |
-| Playlist | `iheart_playlist_id` | `"42"` |
+A key without a value is not there. `ExternalIds.streams` makes a `radio` stream from `stream_url`.
 
-Podcast episodes also carry `iheart_podcast_id` so the parent show is
-always recoverable from a single episode record.
-
-Track results also carry `iheart_artist_id` when available.
-
-## Stream URLs
-
-`stream_url` is the key the mediavocab `ExternalIds.streams` property scans
-when building playable `Stream` objects.  pyheartradio sets this key on any
-model that has a direct audio URL:
-
-| Model | `stream_url` set? | `Stream.platform` |
-|---|---|---|
-| `Station` | When `.stream` is non-empty | `"radio"` |
-| `PodcastEpisode` | When `.stream` is non-empty | `"radio"` |
-| `Track` | Never, not available from the API | Not applicable |
-
-So this always works:
-
-```python
+```py
 from mediavocab.models import ExternalIds
-from pyheartradio import IHeartRadio
+from pyheartradio.models import Station
 
-client = IHeartRadio()
-station = next(client.search_stations("jazz"))
-
+station = Station(id=1, title="Example FM", stream="https://cdn.example/live.aac")
 ids = ExternalIds.from_dict(station.to_external_ids())
-for s in ids.streams:
-    print(s.platform, s.url)   # -> radio  https://...
+for stream in ids.streams:
+    print(stream.platform, stream.url)   # radio https://cdn.example/live.aac
 ```
 
 ## Signals
 
-`to_signals()` returns a dict keyed by `Signals` field names:
+`to_signals()` returns `title` (not always for `NowPlaying`) and `medium`: `radio`, `podcast` or `music`. It adds `artist`, `album`, `duration` or `year` when the model has them.
 
-| Field | Station | Podcast/Episode | Track | Artist |
-|---|---|---|---|---|
-| `title` | Yes | Yes | Yes | Yes |
-| `medium` | `"radio"` | `"podcast"` | `"music"` | `"music"` |
-| `artist` | No | No | Yes, when set | No |
-| `album` | No | No | Yes, when set | No |
-| `duration` | No | Yes, when set | No | No |
+`mediavocab.models.signals.Signals` accepts no `album` and no `duration`. For a `Track`, a `NowPlaying` or a `PodcastEpisode` that has one, `Signals(**model.to_signals())` raises a validation error. Remove these keys first:
 
-```python
+```py
 from mediavocab.models.signals import Signals
+from pyheartradio.models import Track
 
-track = next(client.search_track("Heroes"))
-signals = Signals(**track.to_signals())
-# Signals(title="Heroes", medium=<MediaType.MUSIC>, artist="David Bowie", album="Heroes")
+track = Track(id=5, title="Example Song", artist="Example Artist", album="Example Album")
+keys = {k: v for k, v in track.to_signals().items() if k not in ("album", "duration")}
+print(Signals(**keys).artist)   # Example Artist
 ```
 
-## ProviderMatch: wrapping results for metadatarr resolution
+## A match for metadatarr
 
-To run a pyheartradio result through `metadatarr.resolve.consolidate` or
-`resolve`, wrap it in a `ProviderMatch`:
+`consolidate` joins matches of providers and sends no request.
 
-```python
+```py
 from mediavocab.models import ExternalIds
 from mediavocab.models.signals import Signals
+from metadatarr.resolve.base import ProviderMatch, consolidate
 from metadatarr.resolve.entities import EntityRole, ProviderEntity
-from metadatarr.resolve.base import ProviderMatch, resolve
+from pyheartradio.models import Artist
 
-from pyheartradio import IHeartRadio
-
-client = IHeartRadio()
-artist = next(client.search_artist("David Bowie"))
-
+artist = Artist(id=100, title="Example Artist")
+signals = Signals(**artist.to_signals())
+ids = ExternalIds.from_dict(artist.to_external_ids())
 match = ProviderMatch(
-    provider="iheart",
-    confidence=0.7,
-    signals=Signals(**artist.to_signals()),
-    external_ids=ExternalIds.from_dict(artist.to_external_ids()),
-    relations={
-        EntityRole.ARTIST: [
-            ProviderEntity(
-                role=EntityRole.ARTIST,
-                name=artist.title,
-                image_url=artist.image,
-                external_ids=ExternalIds.from_dict(artist.to_external_ids()),
-            )
-        ]
-    },
-)
-
-# Pass to metadatarr resolve alongside other provider matches
-result = resolve(Signals(**artist.to_signals()), extra_matches=[match])
-print(result.external_ids)
+    provider="iheart", confidence=0.7, signals=signals, external_ids=ids,
+    relations={EntityRole.ARTIST: [ProviderEntity(role=EntityRole.ARTIST, name=artist.title,
+                                                  external_ids=ids)]})
+print(consolidate([match], signals).external_ids)
 ```
 
-## EntityRole mapping
+`metadatarr.resolve.base.resolve(signals)` asks the providers of metadatarr for more ids. It sends requests to their sites.
 
-| pyheartradio entity | Recommended `EntityRole` |
-|---|---|
-| Station | `EntityRole.CHANNEL` |
-| Podcast | `EntityRole.CHANNEL` |
-| Artist | `EntityRole.ARTIST` |
-
-## Stations in mappings.toml
-
-If you use metadatarr's `mappings.toml` to maintain a curated station list,
-iHeartRadio stations can supplement it by providing the `stream_url` and
-`iheart_station_id` as external IDs:
-
-```python
-# Discover stream URL programmatically, then persist to mappings.toml
-station = next(client.search_stations("WNYC"))
-ids = station.to_external_ids()
-print(f'stream_url = "{ids["stream_url"]}"')
-print(f'iheart_station_id = "{ids["iheart_station_id"]}"')
-```
-
-Resulting `mappings.toml` entry:
-
-```toml
-[[channel]]
-name               = "WNYC"
-iheart_station_id  = "7556"
-stream_url         = "https://fm939.wnyc.org/wnycfm.aac"
-```
-
-## Artist cross-resolution
-
-iHeartRadio artist IDs alone are not enough for cross-provider merging.
-They have no known mapping to MusicBrainz or Wikidata. The recommended
-approach is to use the artist name as the primary `Signals.title` signal
-and let metadatarr's MusicBrainz and Wikidata providers fill in the
-authoritative IDs:
-
-```python
-from metadatarr.resolve.base import resolve
-from mediavocab.models.signals import Signals
-
-artist = next(client.search_artist("David Bowie"))
-result = resolve(Signals(**artist.to_signals()))
-print(result.external_ids.musicbrainz_artist)   # "5441c29d-3602-4898-b1a1-b77fa23b8e50"
-print(result.external_ids.wikidata)             # "Q5383"
-```
-
-The `iheart_artist_id` is preserved in `result.external_ids.extra` so it
-round-trips without data loss.
+An iHeartRadio station or podcast fits `EntityRole.CHANNEL`, and an artist fits `EntityRole.ARTIST`.
 
 ---
-[← API methods](methods.md) · [Home](README.md) · [Advanced usage →](advanced.md)
+[← Prev](errors.md) · [Home](index.md) · [Next →](advanced.md)
