@@ -6,6 +6,7 @@ Client of the iHeartRadio API. User docs: [docs/index.md](docs/index.md).
 
 ```bash
 uv venv
+source .venv/bin/activate
 uv pip install --prerelease=allow -e '.[test]'
 .venv/bin/python -m pytest --ignore=test/test_live.py
 ruff check .
