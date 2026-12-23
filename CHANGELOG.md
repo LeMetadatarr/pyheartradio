@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.4a1](https://github.com/LeMetadatarr/pyheartradio/tree/0.1.4a1) (2026-12-23)
+
+[Full Changelog](https://github.com/LeMetadatarr/pyheartradio/compare/0.1.3a2...0.1.4a1)
+
+**Merged pull requests:**
+
+- fix: raise the contract error classes [\#28](https://github.com/LeMetadatarr/pyheartradio/pull/28) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.1.3a2](https://github.com/LeMetadatarr/pyheartradio/tree/0.1.3a2) (2026-12-23)
 
 [Full Changelog](https://github.com/LeMetadatarr/pyheartradio/compare/0.1.3a1...0.1.3a2)
