@@ -4,7 +4,7 @@ covers: the error classes of pyheartradio and what each call raises, by version
 source: pyheartradio/errors.py, pyheartradio/__init__.py
 generated: no
 verify: python ../.github/scripts/check_examples.py
-see: methods.md
+see: index.md
 -->
 
 An empty result means that iHeartRadio answered and has nothing. A failure raises a subclass of `pyheartradio.IHeartRadioError`, which is a subclass of `RuntimeError`.
@@ -75,4 +75,4 @@ no such item 404
 ```
 
 ---
-[← Data models](models.md) · [Home](README.md)
+[← Prev](methods.md) · [Home](index.md) · [Next →](metadatarr.md)
