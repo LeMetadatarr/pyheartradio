@@ -604,3 +604,13 @@ def test_a_status_error_keeps_the_code(status):
     held = Refused()
     held.status_code = status
     assert raised("get_track", lambda *a: held).code == 22
+
+
+def test_a_search_with_a_failed_detail_and_nothing_else_raises():
+    def answer(url, params):
+        if "liveStations" in url:
+            return reply("", 500) if url.endswith("/2") else reply({"hits": []})
+        return reply({"results": {"stations": [{"id": 1}, {"id": 2}], "tracks": [],
+                                  "artists": [], "playlists": [], "podcasts": []}})
+
+    assert raised("search", answer).status == 500

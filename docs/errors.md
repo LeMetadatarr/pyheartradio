@@ -26,7 +26,7 @@ A malformed URL or header raises the error of `requests`, such as `requests.exce
 
 `get_track` gives `None` when the API has no track with the ID. `get_now_playing` gives `None` for HTTP 204 and 410.
 
-A result that cannot be read is skipped with a warning. When no result of a list can be read, the call raises `UnreadableReply`. When a detail request of a search or of a page fails and no other one gives a result, the first error is raised. `search()` is different for its station details: it raises the first error when every one of them fails. When only some fail, it gives the other results, and `SearchResults.failed` holds the IDs of the stations that failed.
+A result that cannot be read is skipped with a warning. When no result of a list can be read, the call raises `UnreadableReply`. When a detail request of a search or of a page fails and no other one gives a result, the first error is raised. `search()` is different for its station details: it raises the first error when every one of them fails. When only some fail, it gives the other results, and `SearchResults.failed` holds the IDs of the stations that failed. When one fails and the search has no other result at all, it raises too.
 
 Each request can wait up to two times 60 seconds after a 429, and a call that sends several requests can wait more. A 429 that a hook of the session raises is not sent again.
 

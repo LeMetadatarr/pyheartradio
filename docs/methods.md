@@ -160,7 +160,8 @@ playlists) in a single API call.
 
 Station stream URLs are fetched in parallel. When every station detail request
 fails, the call raises. When only some fail, `failed` holds the IDs of those
-stations, and the other results are there.
+stations, and the other results are there. A failure and no result at all
+raises.
 Artist results from this method are stubs (`id`, `title`, `image` only) —
 use `search_artist()` for full profiles with albums, tracks, and related
 artists.
