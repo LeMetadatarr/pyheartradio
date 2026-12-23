@@ -2,8 +2,9 @@
 
 ## Parallel fetching and latency
 
-`search_stations`, `search_artist`, and `get_podcast_episodes` each make
-one search call plus one detail call per result.  Detail calls run in
+`search_stations` and `search_artist` make one search call plus one detail
+call per result. `get_podcast_episodes` makes one call for each page of 20
+episodes plus one detail call per episode.  Detail calls run in
 parallel using a `ThreadPoolExecutor` so latency is roughly one network
 round-trip rather than N:
 
@@ -22,13 +23,15 @@ client = IHeartRadio(max_workers=10)   # more aggressive parallelism
 client = IHeartRadio(max_workers=1)    # sequential, useful for debugging
 ```
 
-Failed detail fetches are silently skipped. The iterator continues with
-the remaining results. Adjust `timeout` if your network has higher
+A failed detail fetch is logged as a warning and its result is skipped. When
+every detail fetch of a search or of a page fails, the first error is raised.
+Adjust `timeout` if your network has higher
 latency.
 
 ## Limit result count
 
-All search methods accept `max_results` (default: 10):
+All search methods accept `max_results` (default: 10). `get_podcast_episodes`
+also accepts it, and gives all episodes without it:
 
 ```python
 station = next(client.search_stations("WNYC", max_results=1))

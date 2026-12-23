@@ -387,47 +387,15 @@ def test_get_now_playing_null_currentTrack_falls_to_track(client):
 # ---------------------------------------------------------------------------
 
 def test_get_track(client):
-    data = {"track": {"id": 99, "title": "Heroes", "artistName": "David Bowie",
-                       "albumName": "Heroes", "artistId": 5, "albumId": 10}}
+    data = {"tracks": [{"id": 0, "title": "Heroes", "artistName": "David Bowie",
+                        "albumName": "Heroes", "artistId": 5, "albumId": 10}]}
     with patch.object(client.session, "get", return_value=_mock_get(data)):
         track = client.get_track(99)
 
     assert isinstance(track, Track)
-    assert track.id == 99
+    assert track.id == 0
     assert track.title == "Heroes"
     assert track.artist_id == 5
-
-
-def test_get_track_null_track_key_does_not_corrupt(client):
-    """track: null must not fall back to a wrapped track dict and silently pass."""
-    data = {"track": None, "status": "not_found", "id": 0}
-    with patch.object(client.session, "get", return_value=_mock_get(data)):
-        track = client.get_track(99)
-    # Falls back to the envelope dict. The envelope's own id=0 is an explicit
-    # value (not absent), so it is used as-is rather than being replaced by
-    # the track_id sentinel; title comes from envelope keys (absent → "").
-    assert track.id == 0
-    assert track.title == ""  # envelope has no title
-
-
-def test_get_track_no_track_key_uses_envelope(client):
-    """When 'track' key is absent entirely, the response is the track directly."""
-    data = {"id": 55, "title": "Direct", "artistName": "Artist"}
-    with patch.object(client.session, "get", return_value=_mock_get(data)):
-        track = client.get_track(55)
-    assert track.id == 55
-    assert track.title == "Direct"
-
-
-def test_get_track_zero_id_not_discarded(client):
-    """Regression test: 'raw.get("id") or track_id' treated an id of 0 as
-    falsy and silently replaced it with the requested track_id, corrupting
-    the id on any (however unusual) track whose real id is 0."""
-    data = {"track": {"id": 0, "title": "Zero Id Track"}}
-    with patch.object(client.session, "get", return_value=_mock_get(data)):
-        track = client.get_track(99)
-    assert track.id == 0
-    assert track.title == "Zero Id Track"
 
 
 # ---------------------------------------------------------------------------
