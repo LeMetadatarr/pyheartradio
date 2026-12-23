@@ -1,10 +1,23 @@
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from typing import Iterator, List, Optional
 
 import requests
 
+from pyheartradio.errors import (
+    AccessDenied,
+    IHeartRadioError,
+    NotFound,
+    Unavailable,
+    UnreadableReply,
+    also,
+    not_json,
+    refused,
+    request_failed,
+)
 from pyheartradio.models import (
     Album,
     Artist,
@@ -31,11 +44,15 @@ _STREAM_FORMAT_PREFERENCE = (
     "hls_stream",
 )
 
+__all__ = ["AccessDenied", "Album", "Artist", "IHeartRadio", "IHeartRadioError", "NotFound",
+           "NowPlaying", "Playlist", "Podcast", "PodcastEpisode", "SearchResults", "Station",
+           "Track", "Unavailable", "UnreadableReply"]
+
 LOG = logging.getLogger(__name__)
 
-
-class IHeartRadioError(RuntimeError):
-    """The API gave a reply that cannot be read."""
+#: A 429 that asks for a longer wait than this raises at once.
+MAX_RETRY_WAIT = 60.0
+_ATTEMPTS = 3
 
 
 def _listed(data, *keys) -> list:
@@ -43,7 +60,41 @@ def _listed(data, *keys) -> list:
     for key in keys:
         if isinstance(data, dict) and isinstance(data.get(key), list):
             return data[key]
-    raise IHeartRadioError(f"no {keys[0]!r} list in the reply: {str(data)[:200]}")
+    raise UnreadableReply(f"no {keys[0]!r} list in the reply: {str(data)[:200]}")
+
+
+def _record(raw) -> dict:
+    """A search result that has an ID."""
+    raw["id"], raw.get  # KeyError or TypeError for another value
+    return raw
+
+
+def _built(raws: list, build) -> list:
+    """``build(raw)`` for each of *raws*; one that cannot be read is skipped."""
+    built, error = [], None
+    for raw in raws:
+        try:
+            built.append(build(raw))
+        except (AttributeError, KeyError, TypeError, ValueError, OverflowError) as exc:
+            error = exc
+            LOG.warning("skipped a result that cannot be read (%r): %s", exc, str(raw)[:200])
+    if error is not None and not built:
+        raise also(UnreadableReply, type(error))(f"no result of the reply can be read: {error!r}") from error
+    return built
+
+
+def _retry_after(response) -> Optional[float]:
+    """The ``Retry-After`` of *response* in seconds, given as such or as a date."""
+    value = response.headers.get("Retry-After")
+    if value is None:
+        return None
+    try:
+        return max(float(value), 0.0)
+    except ValueError:
+        try:
+            return max(parsedate_to_datetime(value).timestamp() - time.time(), 0.0)
+        except (TypeError, ValueError):
+            return None
 
 
 class IHeartRadio:
@@ -86,10 +137,36 @@ class IHeartRadio:
     # Internal helpers
     # ------------------------------------------------------------------
 
-    def _get(self, url: str, params: Optional[dict] = None) -> dict:
-        resp = self.session.get(url, params=params, timeout=self.timeout)
-        resp.raise_for_status()
-        return resp.json()
+    def _request(self, url: str, params: Optional[dict] = None, item: bool = False,
+                 allow: tuple = ()) -> requests.Response:
+        """The reply for *url*. *item* says that the URL names one item, and a
+        status in *allow* is not an error."""
+        for attempt in range(1, _ATTEMPTS + 1):
+            try:
+                resp = self.session.get(url, params=params, timeout=self.timeout)
+            except OSError as exc:  # the errors of requests
+                raise request_failed(url, exc) from exc
+            if allow and resp.status_code in allow:
+                return resp
+            try:
+                resp.raise_for_status()
+                return resp
+            except OSError as exc:
+                status = resp.status_code
+                wait = _retry_after(resp) if status in (429, 503) else None
+                if status != 429 or wait is None or wait > MAX_RETRY_WAIT or attempt == _ATTEMPTS:
+                    raise refused(url, resp, exc, wait, item) from exc
+                time.sleep(wait)
+
+    @staticmethod
+    def _json(url: str, resp: requests.Response):
+        try:
+            return resp.json()
+        except ValueError as exc:
+            raise not_json(url, exc) from exc
+
+    def _get(self, url: str, params: Optional[dict] = None, item: bool = False) -> dict:
+        return self._json(url, self._request(url, params, item))
 
     def _search(self, query: str, max_results: int, *kinds: str) -> List[list]:
         """The result lists of one search, one for each of *kinds*."""
@@ -172,6 +249,42 @@ class IHeartRadio:
         hits = res.get("hits") or []
         return hits[0] if hits else {}
 
+    def _fetch_station(self, raw: dict) -> Optional[Station]:
+        """The station of a search result, or ``None`` when it has no stream."""
+        res = self._get(self.station_stream_url.format(stream_id=raw["id"]))
+        _listed(res, "hits")
+        hit = self._hit_from_detail(res)
+        if not isinstance(hit, dict) or not isinstance(hit.get("streams") or {}, dict):
+            raise UnreadableReply(f"station {raw['id']}: the detail reply has no streams to read")
+        return self._station_from_raw(raw, hit)
+
+    @staticmethod
+    def _podcast_from_raw(raw: dict) -> Podcast:
+        return Podcast(id=raw["id"], title=raw.get("title", ""),
+                       description=raw.get("description", ""), image=raw.get("image", ""))
+
+    @staticmethod
+    def _track_from_raw(raw: dict, image: str = "image") -> Track:
+        return Track(id=raw["id"], title=raw.get("title", ""),
+                     artist=raw.get("artistName", ""), album=raw.get("albumName", ""),
+                     image=raw.get(image, ""), artist_id=raw.get("artistId"),
+                     album_id=raw.get("albumId"))
+
+    @staticmethod
+    def _playlist_from_raw(raw: dict) -> Playlist:
+        urls = raw.get("urls", {})
+        return Playlist(id=raw["id"], title=raw.get("name", ""),
+                        description=raw.get("description", ""),
+                        image=urls.get("image", ""), url=urls.get("web", ""))
+
+    @staticmethod
+    def _similar_from_raw(raw: dict) -> Artist:
+        return Artist(
+            id=raw.get("artistId") or raw.get("id") or 0,
+            title=raw.get("artistName") or raw.get("name") or "",
+            image=raw.get("link") or raw.get("image") or raw.get("imageUrl") or "",
+        )
+
     @staticmethod
     def _album_from_raw(raw: dict) -> Album:
         album_id: Optional[int] = raw.get("id") or raw.get("albumId") or None
@@ -209,13 +322,7 @@ class IHeartRadio:
             Maximum number of search results to request (default: 10).
         """
         raws, = self._search(search_term, max_results, "station")
-
-        def fetch(raw: dict) -> dict:
-            return self._get(self.station_stream_url.format(stream_id=raw["id"]))
-
-        for raw, res in self._parallel(fetch, raws):
-            hit = self._hit_from_detail(res)
-            station = self._station_from_raw(raw, hit)
+        for _, station in self._parallel(self._fetch_station, _built(raws, _record)):
             if station:
                 yield station
 
@@ -231,13 +338,7 @@ class IHeartRadio:
             Maximum number of search results to request (default: 10).
         """
         raws, = self._search(search_term, max_results, "podcast")
-        for raw in raws:
-            yield Podcast(
-                id=raw["id"],
-                title=raw.get("title", ""),
-                description=raw.get("description", ""),
-                image=raw.get("image", ""),
-            )
+        yield from _built(raws, self._podcast_from_raw)
 
     def search_track(self, search_term: str,
                      max_results: int = _DEFAULT_MAX_RESULTS) -> Iterator[Track]:
@@ -256,16 +357,7 @@ class IHeartRadio:
             Maximum number of search results to request (default: 10).
         """
         raws, = self._search(search_term, max_results, "track")
-        for raw in raws:
-            yield Track(
-                id=raw["id"],
-                title=raw.get("title", ""),
-                artist=raw.get("artistName", ""),
-                album=raw.get("albumName", ""),
-                image=raw.get("image", ""),
-                artist_id=raw.get("artistId"),
-                album_id=raw.get("albumId"),
-            )
+        yield from _built(raws, self._track_from_raw)
 
     def search_artist(self, search_term: str,
                       max_results: int = _DEFAULT_MAX_RESULTS) -> Iterator[Artist]:
@@ -280,11 +372,14 @@ class IHeartRadio:
         """
         raws, = self._search(search_term, max_results, "artist")
 
-        def fetch(raw: dict) -> dict:
-            return self._get(self.artist_profile_url.format(artist_id=raw["id"]))
-
-        for raw, profile in self._parallel(fetch, raws):
-            yield Artist(
+        def fetch(raw: dict) -> Artist:
+            profile = self._get(self.artist_profile_url.format(artist_id=raw["id"]))
+            # the fields of a profile vary, so only an error in place of them is refused
+            if not isinstance(profile, dict) or (
+                    not {"albums", "tracks", "relatedTo"} & profile.keys()
+                    and {"error", "errors", "code", "reason"} & profile.keys()):
+                raise UnreadableReply(f"artist {raw['id']}: the reply is no profile")
+            return Artist(
                 id=raw["id"],
                 title=raw.get("name", ""),
                 image=raw.get("image", ""),
@@ -292,6 +387,9 @@ class IHeartRadio:
                 tracks=profile.get("tracks", []),
                 related_artists=profile.get("relatedTo", []),
             )
+
+        for _, artist in self._parallel(fetch, _built(raws, _record)):
+            yield artist
 
     def search_playlist(self, search_term: str,
                         max_results: int = _DEFAULT_MAX_RESULTS) -> Iterator[Playlist]:
@@ -305,15 +403,7 @@ class IHeartRadio:
             Maximum number of search results to request (default: 10).
         """
         raws, = self._search(search_term, max_results, "playlist")
-        for raw in raws:
-            urls = raw.get("urls", {})
-            yield Playlist(
-                id=raw["id"],
-                title=raw.get("name", ""),
-                description=raw.get("description", ""),
-                image=urls.get("image", ""),
-                url=urls.get("web", ""),
-            )
+        yield from _built(raws, self._playlist_from_raw)
 
     def search(self, query: str,
                max_results: int = _DEFAULT_MAX_RESULTS) -> SearchResults:
@@ -342,39 +432,13 @@ class IHeartRadio:
         station_raws, artist_raws, track_raws, playlist_raws, podcast_raws = self._search(
             query, max_results, "station", "artist", "track", "playlist", "podcast")
 
-        def fetch_station(raw: dict) -> dict:
-            return self._get(self.station_stream_url.format(stream_id=raw["id"]))
-
-        stations: List[Station] = []
-        for raw, hit_res in self._parallel(fetch_station, station_raws):
-            hit = self._hit_from_detail(hit_res)
-            station = self._station_from_raw(raw, hit)
-            if station:
-                stations.append(station)
-
-        podcasts = [
-            Podcast(id=r["id"], title=r.get("title", ""),
-                    description=r.get("description", ""), image=r.get("image", ""))
-            for r in podcast_raws
-        ]
-        artists = [
-            Artist(id=r["id"], title=r.get("name", ""), image=r.get("image", ""))
-            for r in artist_raws
-        ]
-        tracks = [
-            Track(id=r["id"], title=r.get("title", ""),
-                  artist=r.get("artistName", ""), album=r.get("albumName", ""),
-                  image=r.get("image", ""), artist_id=r.get("artistId"),
-                  album_id=r.get("albumId"))
-            for r in track_raws
-        ]
-        playlists = [
-            Playlist(id=r["id"], title=r.get("name", ""),
-                     description=r.get("description", ""),
-                     image=r.get("urls", {}).get("image", ""),
-                     url=r.get("urls", {}).get("web", ""))
-            for r in playlist_raws
-        ]
+        stations = [station for _, station in
+                    self._parallel(self._fetch_station, _built(station_raws, _record)) if station]
+        podcasts = _built(podcast_raws, self._podcast_from_raw)
+        artists = _built(artist_raws,
+                         lambda r: Artist(id=r["id"], title=r.get("name", ""), image=r.get("image", "")))
+        tracks = _built(track_raws, self._track_from_raw)
+        playlists = _built(playlist_raws, self._playlist_from_raw)
 
         return SearchResults(query=query, stations=stations, podcasts=podcasts,
                              artists=artists, tracks=tracks, playlists=playlists)
@@ -401,11 +465,15 @@ class IHeartRadio:
         >>> np = client.get_now_playing(station.id)
         >>> print(np.artist, "—", np.title)
         """
-        resp = self.session.get(self.now_playing_url.format(stream_id=station_id), timeout=self.timeout)
+        url = self.now_playing_url.format(stream_id=station_id)
+        resp = self._request(url, item=True, allow=(204, 410))
         if resp.status_code in (204, 410):
             return None
-        resp.raise_for_status()
-        data = resp.json()
+        data = self._json(url, resp)
+        # an empty reply or an empty track is a station between tracks
+        known = {"currentTrack", "track", "title", "trackTitle", "artist", "artistName"}
+        if not isinstance(data, dict) or (data and not known & data.keys()):
+            raise UnreadableReply(f"{url}: the reply holds no track: {str(data)[:200]}")
         # Use explicit key lookup — do not use or-chaining on dicts because
         # an empty dict {} is falsy and would incorrectly fall through to the
         # next key when the station is between tracks.
@@ -440,14 +508,19 @@ class IHeartRadio:
         """
         url = self.podcast_episodes_url.format(podcast_id=podcast_id)
 
-        def fetch(raw: dict) -> dict:
-            return self._get(self.podcast_stream_url.format(episode_id=raw["id"]))
+        def fetch(raw: dict) -> str:
+            res = self._get(self.podcast_stream_url.format(episode_id=raw["id"]))
+            episode = res.get("episode") if isinstance(res, dict) else None
+            if not isinstance(episode, dict):
+                raise UnreadableReply(f"episode {raw['id']}: the reply holds no episode")
+            return episode.get("mediaUrl", "")
 
         params, seen, left = None, set(), max_results
         while left is None or left > 0:
-            res = self._get(url, params)
-            raws = _listed(res, "data")[:left]
-            for raw, stream_res in self._parallel(fetch, raws):
+            res = self._get(url, params, item=params is None)
+            listed = _listed(res, "data")
+            raws = _built(listed, _record)[:left]
+            for raw, stream in self._parallel(fetch, raws):
                 yield PodcastEpisode(
                     id=raw["id"],
                     podcast_id=podcast_id,
@@ -455,12 +528,17 @@ class IHeartRadio:
                     description=raw.get("description", ""),
                     image=raw.get("imageUrl", ""),
                     duration=raw.get("duration"),
-                    stream=stream_res.get("episode", {}).get("mediaUrl", ""),
+                    stream=stream,
                 )
             if left is not None:
                 left -= len(raws)
-            page = (res.get("links") or {}).get("next")
-            if not raws or not page or page in seen:
+            links = res.get("links") or {}
+            page = links.get("next") if isinstance(links, dict) else links
+            if not listed or not page:
+                return
+            if not isinstance(links, dict) or not isinstance(page, (str, int)):
+                raise UnreadableReply(f"{url}: the link to the next page cannot be read")
+            if page in seen:
                 return
             seen.add(page)
             params = {"pageKey": page}
@@ -476,20 +554,11 @@ class IHeartRadio:
         Returns ``None`` when the API has no track with the ID. An ID out of
         range raises :class:`requests.HTTPError` (HTTP 400).
         """
-        data = self._get(self.track_url.format(track_id=track_id))
-        raws = _listed(data, "tracks")
+        data = self._get(self.track_url.format(track_id=track_id), item=True)
+        raws = _listed(data, "tracks")[:1]
         if not raws:
             return None
-        raw = raws[0]
-        return Track(
-            id=raw["id"],
-            title=raw.get("title", ""),
-            artist=raw.get("artistName", ""),
-            album=raw.get("albumName", ""),
-            image=raw.get("imageUrl", ""),
-            artist_id=raw.get("artistId"),
-            album_id=raw.get("albumId"),
-        )
+        return _built(raws, lambda raw: self._track_from_raw(_record(raw), image="imageUrl"))[0]
 
     def get_artist_albums(self, artist_id: int) -> Iterator[Album]:
         """Fetch albums for a known artist ID without a full profile fetch.
@@ -500,9 +569,8 @@ class IHeartRadio:
             The numeric iHeartRadio artist ID from a
             :meth:`search_artist` result.
         """
-        data = self._get(self.artist_albums_url.format(artist_id=artist_id))
-        for raw in _listed(data, "data", "albums"):
-            yield self._album_from_raw(raw)
+        data = self._get(self.artist_albums_url.format(artist_id=artist_id), item=True)
+        yield from _built(_listed(data, "data", "albums"), self._album_from_raw)
 
     def get_similar_artists(self, artist_id: int) -> Iterator[Artist]:
         """Fetch artists similar to a given artist ID.
@@ -512,17 +580,11 @@ class IHeartRadio:
         artist_id:
             The numeric iHeartRadio artist ID.
         """
-        data = self._get(self.similar_artists_url.format(artist_id=artist_id))
+        data = self._get(self.similar_artists_url.format(artist_id=artist_id), item=True)
         # The live endpoint nests results under "similarArtists" with
         # "artistId"/"artistName"/"link" fields; "artists"/"data"/"id"/"name"/
         # "image" are kept as fallbacks for alternate response shapes.
         # an artist without similar ones has "similarArtists": null
         if isinstance(data, dict) and data.get("similarArtists", []) is None:
             return
-        raws = _listed(data, "similarArtists", "artists", "data")
-        for raw in raws:
-            yield Artist(
-                id=raw.get("artistId") or raw.get("id") or 0,
-                title=raw.get("artistName") or raw.get("name") or "",
-                image=raw.get("link") or raw.get("image") or raw.get("imageUrl") or "",
-            )
+        yield from _built(_listed(data, "similarArtists", "artists", "data"), self._similar_from_raw)

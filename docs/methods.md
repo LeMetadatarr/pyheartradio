@@ -241,15 +241,17 @@ for artist in client.get_similar_artists(100):
 
 ## Error handling
 
-All methods raise standard `requests` exceptions on network or HTTP errors,
-and `pyheartradio.IHeartRadioError` for a reply that cannot be read. The two
-exceptions to this are the `None` results of `get_now_playing()` and `get_track()`.
+A failure raises a subclass of `pyheartradio.IHeartRadioError`, which is also the
+`requests` error of the case. [Errors](errors.md) lists the classes. The calls
+`get_now_playing()` and `get_track()` give `None` when there is nothing.
 
 | Exception | When |
 |---|---|
-| `requests.HTTPError` | Server returned 4xx or 5xx |
-| `requests.ConnectionError` | Network unavailable |
-| `requests.Timeout` | Request exceeded `timeout` seconds |
+| `Unavailable` (`requests.HTTPError`) | Server returned 4xx or 5xx |
+| `Unavailable` (`requests.ConnectionError`) | Network unavailable |
+| `Unavailable` (`requests.Timeout`) | Request exceeded `timeout` seconds |
+| `NotFound` | 404 for a call with an ID |
+| `UnreadableReply` | A reply that cannot be read |
 
 ```python
 import requests
