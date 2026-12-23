@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.6a3](https://github.com/LeMetadatarr/pyheartradio/tree/0.1.6a3) (2026-12-23)
+
+[Full Changelog](https://github.com/LeMetadatarr/pyheartradio/compare/0.1.6a2...0.1.6a3)
+
+**Merged pull requests:**
+
+- docs: activate the environment in AGENTS.md and fix an example header [\#39](https://github.com/LeMetadatarr/pyheartradio/pull/39) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+- docs: activate the environment in the install blocks [\#38](https://github.com/LeMetadatarr/pyheartradio/pull/38) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.1.6a2](https://github.com/LeMetadatarr/pyheartradio/tree/0.1.6a2) (2026-12-23)
 
 [Full Changelog](https://github.com/LeMetadatarr/pyheartradio/compare/0.1.6a1...0.1.6a2)
