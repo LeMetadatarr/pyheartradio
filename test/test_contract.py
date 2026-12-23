@@ -1,4 +1,5 @@
 """The error classes of the client contract. No network."""
+import copy
 import json
 import logging
 import pathlib
@@ -119,15 +120,98 @@ def test_a_block_page_is_unavailable(call):
 
 
 @pytest.mark.parametrize("call", CALLS)
-@pytest.mark.parametrize("cause", [requests.ConnectionError, requests.ReadTimeout,
-                                   requests.exceptions.RetryError, TimeoutError])
+@pytest.mark.parametrize("cause", [requests.ConnectionError, requests.ReadTimeout, requests.exceptions.RetryError,
+                                   requests.exceptions.ChunkedEncodingError,
+                                   requests.exceptions.ContentDecodingError, requests.TooManyRedirects,
+                                   requests.exceptions.SSLError, requests.exceptions.ProxyError, TimeoutError])
 def test_a_network_error_is_still_that_error(call, cause):
     first = cause("down")
     error = raised(call, lambda *a: first)
     assert isinstance(error, Unavailable) and isinstance(error, cause)
     assert error.__cause__ is first and error.status is None
-    copy = pickle.loads(pickle.dumps(error))
-    assert type(copy) is type(error) and str(copy) == str(error)
+    _copies(error)
+
+
+def _copies(error):
+    assert str(error) == error.args[0]
+    for other in (pickle.loads(pickle.dumps(error)), copy.copy(error), copy.deepcopy(error)):
+        assert type(other) is type(error) and str(other) == str(error) and other.status == error.status
+
+
+@pytest.mark.parametrize("cause", [requests.exceptions.InvalidURL, requests.exceptions.MissingSchema,
+                                   requests.exceptions.InvalidHeader])
+def test_a_malformed_request_is_not_unavailable(cause):
+    first = cause("bad")
+    with pytest.raises(cause) as caught:
+        client(lambda *a: first).get_track(1)
+    assert caught.value is first
+
+
+@pytest.mark.parametrize("call", BY_ID)
+def test_a_404_web_page_is_unavailable(call):
+    error = raised(call, lambda *a: reply("<html/>", 404, {"Content-Type": "text/html"}))
+    assert isinstance(error, Unavailable) and error.status == 404
+
+
+@pytest.mark.parametrize("status, value, seconds", [
+    (408, None, None), (503, "120", 120.0), (503, "nan", None), (503, "soon", None),
+    (503, "Wed, 21 Oct 2015 07:28:00 GMT", 0.0), (429, "inf", float("inf"))])
+def test_the_attributes_of_a_refusal(status, value, seconds):
+    error = raised("get_track", lambda *a: reply("", status, {"Retry-After": value} if value else {}))
+    assert isinstance(error, Unavailable)
+    assert (error.status, error.retry_after, error.response.status_code) == (status, seconds, status)
+    assert isinstance(error.__cause__, requests.HTTPError)
+    _copies(error)
+
+
+@pytest.mark.parametrize("call", CALLS)
+@pytest.mark.parametrize("text, kind", [('{"a": ' + "9" * 5000 + "}", ValueError),
+                                        ("[" * 100000 + "]" * 100000, RecursionError)])
+def test_a_reply_too_large_to_read_is_unreadable(call, text, kind):
+    error = raised(call, lambda *a: reply(text))
+    assert isinstance(error, UnreadableReply) and isinstance(error, kind) and error.status == 200
+    _copies(error)
+
+
+@pytest.mark.parametrize("depth", [200, 900, 1500, 5000])
+@pytest.mark.parametrize("call", CALLS)
+def test_a_deeply_nested_value_in_a_reply(call, depth):
+    deep = '{"a": ' * depth + "1" + "}" * depth
+    with pytest.raises(IHeartRadioError):
+        CALLS[call](client(lambda *a: reply('{"error": ' + deep + "}")))
+
+
+@pytest.mark.parametrize("releaseDate", [float("inf"), 10 ** 30])
+def test_a_date_out_of_range_is_unreadable(releaseDate):
+    error = raised("albums", lambda *a: reply({"data": [{"releaseDate": releaseDate}]}))
+    assert isinstance(error, UnreadableReply) and isinstance(error, OverflowError)
+    _copies(error)
+
+
+@pytest.mark.parametrize("call, part", [("now", "currentTrackMeta"), ("stations", "liveStations"),
+                                        ("artist", "artists/profiles"), ("episodes", "podcast/episodes/")])
+def test_a_reply_that_is_no_record_is_still_an_attribute_error(call, part):
+    def answer(url, params):
+        return reply(["x"] if part in url else body_for(url, params))
+
+    error = raised(call, answer)
+    assert isinstance(error, AttributeError)
+    _copies(error)
+
+
+def test_a_failed_detail_beside_a_station_without_stream_is_not_empty():
+    two = {"results": {**SEARCH["results"], "stations": [{"id": 1, "name": "A"}, {"id": 2, "name": "B"}]}}
+
+    def answer(url, params):
+        if "search/all" in url:
+            return reply(two)
+        return reply("", 500) if url.endswith("/1") else reply({"hits": []})
+
+    assert raised("stations", answer).status == 500
+
+
+def test_a_number_is_a_query():
+    assert list(client(lambda u, p: reply(body_for(u, p))).search_track(1999))
 
 
 @pytest.mark.parametrize("call", CALLS)
@@ -135,8 +219,8 @@ def test_a_page_that_is_no_json_is_unreadable(call):
     error = raised(call, lambda *a: reply("<html>down</html>"))
     assert isinstance(error, UnreadableReply) and isinstance(error, requests.JSONDecodeError)
     assert error.__cause__ is not None and error.pos == 0
-    copy = pickle.loads(pickle.dumps(error))
-    assert type(copy) is type(error) and copy.pos == 0
+    other = pickle.loads(pickle.dumps(error))
+    assert type(other) is type(error) and other.pos == 0
 
 
 @pytest.mark.parametrize("call", CALLS)

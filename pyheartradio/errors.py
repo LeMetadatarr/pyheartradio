@@ -16,10 +16,12 @@ class IHeartRadioError(RuntimeError):
 class NotFound(IHeartRadioError, requests.HTTPError):
     """iHeartRadio answered that the item does not exist."""
 
-    def __init__(self, message: str, *, response=None, request=None):
+    status, retry_after = 404, None
+
+    def __init__(self, message: str, *, response=None):
         # before Python 3.14 RuntimeError.__init__ takes no keyword
         Exception.__init__(self, message)
-        self.response, self.request = response, request
+        self.response, self.request = response, getattr(response, "request", None)
 
 
 class Unavailable(IHeartRadioError, requests.RequestException):
@@ -29,7 +31,8 @@ class Unavailable(IHeartRadioError, requests.RequestException):
                  retry_after: Optional[float] = None, response=None, request=None):
         Exception.__init__(self, message)
         self.status, self.retry_after = status, retry_after
-        self.response, self.request = response, request
+        self.response = response
+        self.request = getattr(response, "request", None) if request is None else request
 
 
 class AccessDenied(Unavailable):
@@ -39,8 +42,17 @@ class AccessDenied(Unavailable):
 class UnreadableReply(IHeartRadioError):
     """The reply cannot be read."""
 
-    def __init__(self, message: str):
+    status, retry_after = None, None
+
+    def __init__(self, message: str, *, response=None):
         Exception.__init__(self, message)
+        self.response, self.request = response, getattr(response, "request", None)
+        if response is not None:
+            self.status = response.status_code
+
+    def __str__(self) -> str:
+        # not the quoted text of a KeyError that is mixed in
+        return self.args[0]
 
 
 def _restore(kind: type, error: type, args: tuple) -> BaseException:
@@ -60,7 +72,8 @@ def also(kind: type, error: type) -> type:
 def request_failed(url: str, exc: OSError) -> Unavailable:
     """The error for a request that got no reply."""
     return also(Unavailable, type(exc))(f"{url}: {type(exc).__name__}",
-                                        request=getattr(exc, "request", None))
+                                        request=getattr(exc, "request", None),
+                                        response=getattr(exc, "response", None))
 
 
 def refused(url: str, response, exc: OSError, retry_after: Optional[float],
@@ -69,16 +82,18 @@ def refused(url: str, response, exc: OSError, retry_after: Optional[float],
     item does not exist."""
     status = response.status_code
     message = f"{url}: HTTP {status}"
-    if status == 404 and item:
+    html = "html" in response.headers.get("Content-Type", "")
+    if status == 404 and item and not html:
         return also(NotFound, type(exc))(message, response=response)
-    denied = status in (401, 403) and "html" not in response.headers.get("Content-Type", "")
+    denied = status in (401, 403) and not html
     return also(AccessDenied if denied else Unavailable, type(exc))(
         message, status=status, response=response, retry_after=retry_after)
 
 
-def not_json(url: str, exc: ValueError) -> UnreadableReply:
-    """The error for a reply that is not JSON."""
-    error = also(UnreadableReply, type(exc))(f"{url}: the reply is not JSON")
+def not_json(url: str, response, exc: Exception) -> UnreadableReply:
+    """The error for a reply that cannot be read as JSON."""
+    error = also(UnreadableReply, type(exc))(f"{url}: the reply is not readable JSON",
+                                             response=response)
     # what a JSONDecodeError tells a caller
     for name in ("msg", "doc", "pos", "lineno", "colno"):
         if hasattr(exc, name):

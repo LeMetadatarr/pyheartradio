@@ -1,4 +1,5 @@
 import logging
+import reprlib
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
@@ -60,12 +61,16 @@ def _listed(data, *keys) -> list:
     for key in keys:
         if isinstance(data, dict) and isinstance(data.get(key), list):
             return data[key]
-    raise UnreadableReply(f"no {keys[0]!r} list in the reply: {str(data)[:200]}")
+    raise UnreadableReply(f"no {keys[0]!r} list in the reply: {reprlib.repr(data)}")
 
 
 def _record(raw) -> dict:
     """A search result that has an ID."""
-    raw["id"], raw.get  # KeyError or TypeError for another value
+    if not isinstance(raw, dict):
+        raw["id"]  # TypeError, as the model would raise
+        raise TypeError("the result is no record")
+    if isinstance(raw["id"], (dict, list)):  # KeyError or TypeError for another value
+        raise TypeError("the id is not a value")
     return raw
 
 
@@ -77,7 +82,7 @@ def _built(raws: list, build) -> list:
             built.append(build(raw))
         except (AttributeError, KeyError, TypeError, ValueError, OverflowError) as exc:
             error = exc
-            LOG.warning("skipped a result that cannot be read (%r): %s", exc, str(raw)[:200])
+            LOG.warning("skipped a result that cannot be read (%r): %s", exc, reprlib.repr(raw))
     if error is not None and not built:
         raise also(UnreadableReply, type(error))(f"no result of the reply can be read: {error!r}") from error
     return built
@@ -89,11 +94,12 @@ def _retry_after(response) -> Optional[float]:
     if value is None:
         return None
     try:
-        return max(float(value), 0.0)
+        seconds = float(value)
+        return None if seconds != seconds else max(seconds, 0.0)  # "nan"
     except ValueError:
         try:
             return max(parsedate_to_datetime(value).timestamp() - time.time(), 0.0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return None
 
 
@@ -145,6 +151,8 @@ class IHeartRadio:
             try:
                 resp = self.session.get(url, params=params, timeout=self.timeout)
             except OSError as exc:  # the errors of requests
+                if isinstance(exc, ValueError):  # a malformed URL or header
+                    raise
                 raise request_failed(url, exc) from exc
             if allow and resp.status_code in allow:
                 return resp
@@ -162,8 +170,8 @@ class IHeartRadio:
     def _json(url: str, resp: requests.Response):
         try:
             return resp.json()
-        except ValueError as exc:
-            raise not_json(url, exc) from exc
+        except (ValueError, RecursionError) as exc:  # huge integer, deep nesting
+            raise not_json(url, resp, exc) from exc
 
     def _get(self, url: str, params: Optional[dict] = None, item: bool = False) -> dict:
         return self._json(url, self._request(url, params, item))
@@ -192,7 +200,7 @@ class IHeartRadio:
     def _parallel(self, fn, items: list) -> List[tuple]:
         """Run ``fn(item)`` for each item in parallel; return (item, result) pairs
         in the original order. Items whose fetch raised are logged and skipped;
-        when every fetch raised, the first error is raised."""
+        when a fetch raised and no other gave a result, the first error is raised."""
         if not items:
             return []
         results: dict = {}
@@ -205,10 +213,10 @@ class IHeartRadio:
                 exc = fut.exception()
                 if exc is not None:
                     errors.append(exc)
-                    LOG.warning("detail request failed for %s: %s", items[idx], exc)
+                    LOG.warning("detail request failed for %s: %s", reprlib.repr(items[idx]), exc)
                 else:
                     results[idx] = (items[idx], fut.result())
-        if not results:
+        if errors and all(result is None for _, result in results.values()):
             raise errors[0]
         return [results[i] for i in sorted(results)]
 
@@ -252,11 +260,13 @@ class IHeartRadio:
     def _fetch_station(self, raw: dict) -> Optional[Station]:
         """The station of a search result, or ``None`` when it has no stream."""
         res = self._get(self.station_stream_url.format(stream_id=raw["id"]))
-        _listed(res, "hits")
-        hit = self._hit_from_detail(res)
-        if not isinstance(hit, dict) or not isinstance(hit.get("streams") or {}, dict):
-            raise UnreadableReply(f"station {raw['id']}: the detail reply has no streams to read")
-        return self._station_from_raw(raw, hit)
+        try:
+            if not isinstance(res.get("hits"), list):
+                raise UnreadableReply(f"station {raw['id']}: no 'hits' list in the reply")
+            return self._station_from_raw(raw, self._hit_from_detail(res))
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            raise also(UnreadableReply, type(exc))(
+                f"station {raw['id']}: the detail reply cannot be read") from exc
 
     @staticmethod
     def _podcast_from_raw(raw: dict) -> Podcast:
@@ -374,9 +384,11 @@ class IHeartRadio:
 
         def fetch(raw: dict) -> Artist:
             profile = self._get(self.artist_profile_url.format(artist_id=raw["id"]))
+            if not isinstance(profile, dict):  # an AttributeError before, too
+                raise also(UnreadableReply, AttributeError)(
+                    f"artist {raw['id']}: the reply is no profile")
             # the fields of a profile vary, so only an error in place of them is refused
-            if not isinstance(profile, dict) or (
-                    not {"albums", "tracks", "relatedTo"} & profile.keys()
+            if (not {"albums", "tracks", "relatedTo"} & profile.keys()
                     and {"error", "errors", "code", "reason"} & profile.keys()):
                 raise UnreadableReply(f"artist {raw['id']}: the reply is no profile")
             return Artist(
@@ -472,8 +484,10 @@ class IHeartRadio:
         data = self._json(url, resp)
         # an empty reply or an empty track is a station between tracks
         known = {"currentTrack", "track", "title", "trackTitle", "artist", "artistName"}
-        if not isinstance(data, dict) or (data and not known & data.keys()):
-            raise UnreadableReply(f"{url}: the reply holds no track: {str(data)[:200]}")
+        if not isinstance(data, dict):  # an AttributeError before, too
+            raise also(UnreadableReply, AttributeError)(f"{url}: the reply is no record")
+        if data and not known & data.keys():
+            raise UnreadableReply(f"{url}: the reply holds no track: {reprlib.repr(data)}")
         # Use explicit key lookup — do not use or-chaining on dicts because
         # an empty dict {} is falsy and would incorrectly fall through to the
         # next key when the station is between tracks.
@@ -510,10 +524,13 @@ class IHeartRadio:
 
         def fetch(raw: dict) -> str:
             res = self._get(self.podcast_stream_url.format(episode_id=raw["id"]))
-            episode = res.get("episode") if isinstance(res, dict) else None
-            if not isinstance(episode, dict):
-                raise UnreadableReply(f"episode {raw['id']}: the reply holds no episode")
-            return episode.get("mediaUrl", "")
+            message = f"episode {raw['id']}: the reply holds no episode"
+            try:
+                if "episode" not in res.keys():
+                    raise UnreadableReply(message)
+                return res["episode"].get("mediaUrl", "")
+            except AttributeError as exc:
+                raise also(UnreadableReply, AttributeError)(message) from exc
 
         params, seen, left = None, set(), max_results
         while left is None or left > 0:
@@ -537,7 +554,8 @@ class IHeartRadio:
             if not listed or not page:
                 return
             if not isinstance(links, dict) or not isinstance(page, (str, int)):
-                raise UnreadableReply(f"{url}: the link to the next page cannot be read")
+                wrong = TypeError if isinstance(links, dict) else AttributeError
+                raise also(UnreadableReply, wrong)(f"{url}: the link to the next page cannot be read")
             if page in seen:
                 return
             seen.add(page)

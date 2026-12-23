@@ -13,18 +13,22 @@ An empty result means that iHeartRadio answered and has nothing. A failure raise
 
 | Class | When | Attributes | Also caught as |
 | :--- | :--- | :--- | :--- |
-| `NotFound` | 404 for a call with an ID | `response` | `requests.HTTPError` |
+| `NotFound` | 404, not a web page, for a call with an ID | `status`, `retry_after`, `response` | `requests.HTTPError` |
 | `Unavailable` | Time limit, connection, 429, 5xx, a block page, any other error status | `status`, `retry_after`, `response` | The `requests` error |
 | `AccessDenied` | 401 or 403 that is not a web page. Subclass of `Unavailable` | As `Unavailable` | `requests.HTTPError` |
-| `UnreadableReply` | A reply that is not JSON, or not of the layout that the call reads | | `RuntimeError`, `requests.JSONDecodeError` for a reply that is not JSON |
+| `UnreadableReply` | A reply that is not readable JSON, or not of the layout that the call reads | `status`, `response` | `RuntimeError`; `requests.JSONDecodeError` for a reply that is not JSON; the error of the reading, such as `KeyError` |
 
 The error of `requests` is also the `__cause__`. `status` is `None` when there is no reply.
 
-The calls with an ID are `get_now_playing`, `get_track`, `get_artist_albums`, `get_similar_artists` and `get_podcast_episodes`. A 404 for a search is a failure, so it raises `Unavailable`.
+The calls with an ID are `get_now_playing`, `get_track`, `get_artist_albums`, `get_similar_artists` and `get_podcast_episodes`. A 404 raises `Unavailable` for a search, for a detail request, for a later page of episodes, and when it is a web page. `retry_after` is `None` when the reply gives no wait.
+
+A malformed URL or header raises the error of `requests`, such as `requests.exceptions.InvalidURL`, and not an error of this package.
 
 `get_track` gives `None` when the API has no track with the ID. `get_now_playing` gives `None` for HTTP 204 and 410.
 
-A result that cannot be read is skipped with a warning. When no result of a list can be read, the call raises `UnreadableReply`. When every detail request of a search or of a page fails, the first error is raised.
+A result that cannot be read is skipped with a warning. When no result of a list can be read, the call raises `UnreadableReply`. When a detail request of a search or of a page fails and no other one gives a result, the first error is raised.
+
+The fields of an artist profile vary. A profile is refused only when it is no record, or when it holds an error and no data.
 
 ## By version
 
