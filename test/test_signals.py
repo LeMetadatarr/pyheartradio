@@ -1,4 +1,4 @@
-"""``Signals(**model.to_signals())`` for every model, with all fields set."""
+"""``to_signals()`` of every model, with all fields set."""
 import pytest
 from mediavocab.models.signals import Signals
 
@@ -17,10 +17,13 @@ FULL = [
 
 
 @pytest.mark.parametrize("model", FULL, ids=lambda m: type(m).__name__)
-def test_signals_takes_the_dict(model):
-    assert Signals(**model.to_signals()).title == "t"
+def test_signals_takes_the_strict_dict(model):
+    signals = Signals(**model.to_signals(strict=True))
+    assert signals.title == "t"
+    assert signals.runtime == getattr(model, "duration", None)
 
 
-@pytest.mark.parametrize("model", [FULL[1], FULL[4]], ids=lambda m: type(m).__name__)
-def test_the_duration_is_the_runtime(model):
-    assert Signals(**model.to_signals()).runtime == model.duration
+def test_the_default_dict_keeps_album_and_duration():
+    assert FULL[1].to_signals() == {"medium": "music", "title": "t", "artist": "a", "album": "b", "duration": 200}
+    assert FULL[4].to_signals() == {"medium": "podcast", "title": "t", "duration": 3240}
+    assert FULL[5].to_signals() == {"medium": "music", "title": "t", "artist": "a", "album": "b"}
