@@ -12,7 +12,7 @@ requires-python = ">=3.11"
 dependencies = ["requests"]
 
 [project.optional-dependencies]
-test = ["pytest", "pytest-timeout", "pytest-cov", "vcrpy", "pytest-vcr"]
+test = ["pytest", "pytest-timeout", "pytest-cov", "vcrpy", "pytest-vcr", "mediavocab>=2.0.0a1"]
 
 [project.urls]
 Homepage = "https://github.com/LeMetadatarr/pyheartradio"
