@@ -26,7 +26,9 @@ A malformed URL or header raises the error of `requests`, such as `requests.exce
 
 `get_track` gives `None` when the API has no track with the ID. `get_now_playing` gives `None` for HTTP 204 and 410.
 
-A result that cannot be read is skipped with a warning. When no result of a list can be read, the call raises `UnreadableReply`. When a detail request of a search or of a page fails and no other one gives a result, the first error is raised.
+A result that cannot be read is skipped with a warning. When no result of a list can be read, the call raises `UnreadableReply`. When a detail request of a search or of a page fails and no other one gives a result, the first error is raised. `search()` is different: it then gives no station, logs a warning and keeps the other results. It raises only when it has no result at all.
+
+Each request can wait up to two times 60 seconds after a 429, and a call that sends several requests can wait more.
 
 The fields of an artist profile vary. A profile is refused only when it is no record, or when it holds an error and no data.
 

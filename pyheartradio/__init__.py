@@ -45,10 +45,6 @@ _STREAM_FORMAT_PREFERENCE = (
     "hls_stream",
 )
 
-__all__ = ["AccessDenied", "Album", "Artist", "IHeartRadio", "IHeartRadioError", "NotFound",
-           "NowPlaying", "Playlist", "Podcast", "PodcastEpisode", "SearchResults", "Station",
-           "Track", "Unavailable", "UnreadableReply"]
-
 LOG = logging.getLogger(__name__)
 
 #: A 429 that asks for a longer wait than this raises at once.
@@ -93,14 +89,16 @@ def _retry_after(response) -> Optional[float]:
     value = response.headers.get("Retry-After")
     if value is None:
         return None
+    if value.strip().isdecimal():
+        return float(value)
     try:
-        seconds = float(value)
-        return None if seconds != seconds else max(seconds, 0.0)  # "nan"
-    except ValueError:
-        try:
-            return max(parsedate_to_datetime(value).timestamp() - time.time(), 0.0)
-        except (TypeError, ValueError, OverflowError):
-            return None
+        return max(parsedate_to_datetime(value).timestamp() - time.time(), 0.0)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+class _ItemURL(str):
+    """A URL that names one item: a 404 says that the item does not exist."""
 
 
 class IHeartRadio:
@@ -143,10 +141,9 @@ class IHeartRadio:
     # Internal helpers
     # ------------------------------------------------------------------
 
-    def _request(self, url: str, params: Optional[dict] = None, item: bool = False,
+    def _request(self, url: str, params: Optional[dict] = None,
                  allow: tuple = ()) -> requests.Response:
-        """The reply for *url*. *item* says that the URL names one item, and a
-        status in *allow* is not an error."""
+        """The reply for *url*. A status in *allow* is not an error."""
         for attempt in range(1, _ATTEMPTS + 1):
             try:
                 resp = self.session.get(url, params=params, timeout=self.timeout)
@@ -163,7 +160,7 @@ class IHeartRadio:
                 status = resp.status_code
                 wait = _retry_after(resp) if status in (429, 503) else None
                 if status != 429 or wait is None or wait > MAX_RETRY_WAIT or attempt == _ATTEMPTS:
-                    raise refused(url, resp, exc, wait, item) from exc
+                    raise refused(url, resp, exc, wait, isinstance(url, _ItemURL)) from exc
                 time.sleep(wait)
 
     @staticmethod
@@ -172,9 +169,11 @@ class IHeartRadio:
             return resp.json()
         except (ValueError, RecursionError) as exc:  # huge integer, deep nesting
             raise not_json(url, resp, exc) from exc
+        except OSError as exc:  # a streaming session: the body breaks while it is read
+            raise request_failed(url, exc) from exc
 
-    def _get(self, url: str, params: Optional[dict] = None, item: bool = False) -> dict:
-        return self._json(url, self._request(url, params, item))
+    def _get(self, url: str, params: Optional[dict] = None) -> dict:
+        return self._json(url, self._request(url, params))
 
     def _search(self, query: str, max_results: int, *kinds: str) -> List[list]:
         """The result lists of one search, one for each of *kinds*."""
@@ -299,7 +298,7 @@ class IHeartRadio:
     def _album_from_raw(raw: dict) -> Album:
         album_id: Optional[int] = raw.get("id") or raw.get("albumId") or None
         released = raw.get("releaseDate")  # milliseconds, negative before 1970
-        year = None if released is None else (
+        year = None if released is None or released != released else (
             datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(milliseconds=released)).year
         return Album(
             id=album_id,
@@ -444,13 +443,22 @@ class IHeartRadio:
         station_raws, artist_raws, track_raws, playlist_raws, podcast_raws = self._search(
             query, max_results, "station", "artist", "track", "playlist", "podcast")
 
-        stations = [station for _, station in
-                    self._parallel(self._fetch_station, _built(station_raws, _record)) if station]
+        failure = None
+        try:
+            stations = [station for _, station in
+                        self._parallel(self._fetch_station, _built(station_raws, _record)) if station]
+        except IHeartRadioError as exc:
+            stations, failure = [], exc
         podcasts = _built(podcast_raws, self._podcast_from_raw)
         artists = _built(artist_raws,
                          lambda r: Artist(id=r["id"], title=r.get("name", ""), image=r.get("image", "")))
         tracks = _built(track_raws, self._track_from_raw)
         playlists = _built(playlist_raws, self._playlist_from_raw)
+
+        if failure is not None:
+            if not (podcasts or artists or tracks or playlists):
+                raise failure
+            LOG.warning("search %r: no station could be read: %s", query, failure)
 
         return SearchResults(query=query, stations=stations, podcasts=podcasts,
                              artists=artists, tracks=tracks, playlists=playlists)
@@ -477,13 +485,14 @@ class IHeartRadio:
         >>> np = client.get_now_playing(station.id)
         >>> print(np.artist, "—", np.title)
         """
-        url = self.now_playing_url.format(stream_id=station_id)
-        resp = self._request(url, item=True, allow=(204, 410))
+        url = _ItemURL(self.now_playing_url.format(stream_id=station_id))
+        resp = self._request(url, allow=(204, 410))
         if resp.status_code in (204, 410):
             return None
         data = self._json(url, resp)
         # an empty reply or an empty track is a station between tracks
-        known = {"currentTrack", "track", "title", "trackTitle", "artist", "artistName"}
+        known = {"currentTrack", "track", "title", "trackTitle", "artist", "artistName", "album",
+                 "albumName", "imagePath", "image", "imageUrl", "trackDuration", "duration"}
         if not isinstance(data, dict):  # an AttributeError before, too
             raise also(UnreadableReply, AttributeError)(f"{url}: the reply is no record")
         if data and not known & data.keys():
@@ -522,19 +531,21 @@ class IHeartRadio:
         """
         url = self.podcast_episodes_url.format(podcast_id=podcast_id)
 
-        def fetch(raw: dict) -> str:
+        def fetch(raw: dict) -> tuple:
+            # in a tuple: a null URL is a result, not a detail without one
             res = self._get(self.podcast_stream_url.format(episode_id=raw["id"]))
             message = f"episode {raw['id']}: the reply holds no episode"
             try:
-                if "episode" not in res.keys():
+                # without the key the stream is "", but not for an error reply
+                if "episode" not in res.keys() and {"error", "errors", "code", "reason"} & res.keys():
                     raise UnreadableReply(message)
-                return res["episode"].get("mediaUrl", "")
+                return (res.get("episode", {}).get("mediaUrl", ""),)
             except AttributeError as exc:
                 raise also(UnreadableReply, AttributeError)(message) from exc
 
         params, seen, left = None, set(), max_results
         while left is None or left > 0:
-            res = self._get(url, params, item=params is None)
+            res = self._get(_ItemURL(url) if params is None else url, params)
             listed = _listed(res, "data")
             raws = _built(listed, _record)[:left]
             for raw, stream in self._parallel(fetch, raws):
@@ -545,7 +556,7 @@ class IHeartRadio:
                     description=raw.get("description", ""),
                     image=raw.get("imageUrl", ""),
                     duration=raw.get("duration"),
-                    stream=stream,
+                    stream=stream[0],
                 )
             if left is not None:
                 left -= len(raws)
@@ -572,7 +583,7 @@ class IHeartRadio:
         Returns ``None`` when the API has no track with the ID. An ID out of
         range raises :class:`requests.HTTPError` (HTTP 400).
         """
-        data = self._get(self.track_url.format(track_id=track_id), item=True)
+        data = self._get(_ItemURL(self.track_url.format(track_id=track_id)))
         raws = _listed(data, "tracks")[:1]
         if not raws:
             return None
@@ -587,7 +598,7 @@ class IHeartRadio:
             The numeric iHeartRadio artist ID from a
             :meth:`search_artist` result.
         """
-        data = self._get(self.artist_albums_url.format(artist_id=artist_id), item=True)
+        data = self._get(_ItemURL(self.artist_albums_url.format(artist_id=artist_id)))
         yield from _built(_listed(data, "data", "albums"), self._album_from_raw)
 
     def get_similar_artists(self, artist_id: int) -> Iterator[Artist]:
@@ -598,7 +609,7 @@ class IHeartRadio:
         artist_id:
             The numeric iHeartRadio artist ID.
         """
-        data = self._get(self.similar_artists_url.format(artist_id=artist_id), item=True)
+        data = self._get(_ItemURL(self.similar_artists_url.format(artist_id=artist_id)))
         # The live endpoint nests results under "similarArtists" with
         # "artistId"/"artistName"/"link" fields; "artists"/"data"/"id"/"name"/
         # "image" are kept as fallbacks for alternate response shapes.

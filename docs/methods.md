@@ -241,8 +241,10 @@ for artist in client.get_similar_artists(100):
 
 ## Error handling
 
-A failure raises a subclass of `pyheartradio.IHeartRadioError`, which is also the
-`requests` error of the case. [Errors](errors.md) lists the classes. The calls
+A failure raises a subclass of `pyheartradio.IHeartRadioError`. `NotFound`,
+`Unavailable` and `AccessDenied` are also the error of `requests`, and
+`UnreadableReply` is one only for a reply that is not JSON.
+[Errors](errors.md) lists the classes. The calls
 `get_now_playing()` and `get_track()` give `None` when there is nothing.
 
 | Exception | When |

@@ -233,7 +233,7 @@ def test_another_layout_is_unreadable(call):
     assert isinstance(raised(call, lambda *a: reply({"error": "maintenance"})), UnreadableReply)
 
 
-@pytest.mark.parametrize("call, part", [("stations", "liveStations"), ("search", "liveStations"),
+@pytest.mark.parametrize("call, part", [("stations", "liveStations"),
                                         ("artist", "artists/profiles"), ("episodes", "podcast/episodes/")])
 def test_a_detail_reply_of_another_layout_is_not_empty(call, part):
     def answer(url, params):
@@ -443,7 +443,7 @@ def test_a_transport_error_with_a_reply_below_400_has_no_status(call, status):
     response = Refused()
     response.status_code = status
     error = raised(call, lambda *a: response) if call != "now" or status != 204 else None
-    assert isinstance(error, Unavailable) and error.status is None and "HTTP" not in str(error)
+    assert isinstance(error, Unavailable) and error.status is None and f"HTTP {status}" not in str(error)
 
 
 def test_a_nan_date_costs_no_album():

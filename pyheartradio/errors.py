@@ -48,7 +48,7 @@ class UnreadableReply(IHeartRadioError):
         Exception.__init__(self, message)
         self.response, self.request = response, getattr(response, "request", None)
         if response is not None:
-            self.status = response.status_code
+            self.status = getattr(response, "status_code", None)
 
     def __str__(self) -> str:
         # not the quoted text of a KeyError that is mixed in
@@ -66,7 +66,10 @@ def also(kind: type, error: type) -> type:
     def reduce(self):
         return _restore, (kind, error, self.args), self.__dict__
 
-    return type(kind.__name__, (kind, error), {"__reduce__": reduce})
+    try:
+        return type(kind.__name__, (kind, error), {"__reduce__": reduce})
+    except TypeError:  # Python cannot join the two classes
+        return kind
 
 
 def request_failed(url: str, exc: OSError) -> Unavailable:
@@ -81,6 +84,9 @@ def refused(url: str, response, exc: OSError, retry_after: Optional[float],
     """The error for an HTTP error status. A 404 for *item* says that the
     item does not exist."""
     status = response.status_code
+    # curl_cffi: 0 for no reply, 200 for a reply that was cut
+    if isinstance(status, int) and status < 400:
+        return request_failed(url, exc)
     message = f"{url}: HTTP {status}"
     html = "html" in response.headers.get("Content-Type", "")
     if status == 404 and item and not html:
