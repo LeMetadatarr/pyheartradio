@@ -10,6 +10,7 @@ import sys
 import pytest
 import requests
 
+import pyheartradio.errors
 from pyheartradio import AccessDenied, IHeartRadio, IHeartRadioError, NotFound, Unavailable, UnreadableReply
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
@@ -357,3 +358,65 @@ def test_damaged_replies_give_a_result_or_an_error_of_the_package():
             pass
         except Exception as exc:
             raise AssertionError(f"reply {number} ({call}): {exc!r}: {str(sent)[:600]}") from exc
+
+
+@pytest.mark.parametrize("key", ["album", "albumName", "imagePath", "image", "imageUrl", "trackDuration", "duration"])
+def test_now_playing_with_one_known_key(key):
+    assert client(lambda *a: reply({key: 1})).get_now_playing(1).station_id == 1
+
+
+def test_a_null_media_url_beside_a_failed_episode_is_given():
+    def answer(url, params):
+        if "podcast/episodes/" in url:
+            return reply("", 500) if url.endswith("/1") else reply({"episode": {"mediaUrl": None}})
+        return reply({"data": [{"id": 1}, {"id": 2}]})
+
+    assert [(e.id, e.stream) for e in client(answer).get_podcast_episodes(1)] == [(2, None)]
+
+
+def test_an_episode_detail_without_the_episode_key_has_no_stream():
+    def answer(url, params):
+        return reply({}) if "podcast/episodes/" in url else reply(body_for(url, params))
+
+    assert {e.stream for e in client(answer).get_podcast_episodes(1)} == {""}
+
+
+def test_a_search_keeps_the_rest_when_the_station_details_fail(caplog):
+    def answer(url, params):
+        return reply("", 500) if "liveStations" in url else reply(body_for(url, params))
+
+    found = client(answer).search("jazz")
+    assert found.stations == [] and found.tracks and found.artists and found.playlists and found.podcasts
+    assert "500" in caplog.text
+
+
+@pytest.mark.parametrize("call", CALLS)
+@pytest.mark.parametrize("cause", [requests.exceptions.ChunkedEncodingError, requests.ConnectionError])
+def test_a_body_that_breaks_is_unavailable(call, cause):
+    first = cause("cut")
+
+    class Cut(requests.Response):
+        def json(self, **kwargs):
+            raise first
+
+    response = Cut()
+    response.status_code = 200
+    error = raised(call, lambda *a: response)
+    assert isinstance(error, Unavailable) and isinstance(error, cause) and error.__cause__ is first
+
+
+def test_a_base_that_python_cannot_join_is_left_out():
+    assert pyheartradio.errors.also(Unavailable, UnicodeDecodeError) is Unavailable
+
+
+def test_an_unreadable_reply_without_a_status():
+    class Bare:
+        headers = {}
+
+    assert UnreadableReply("x", response=Bare()).status is None
+
+
+def test_the_star_import():
+    names = {}
+    exec("from pyheartradio import *", names)
+    assert {"IHeartRadio", "Station", "requests", "UnreadableReply"} <= set(names)
