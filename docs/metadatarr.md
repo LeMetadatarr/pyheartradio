@@ -38,15 +38,14 @@ for stream in ids.streams:
 
 `to_signals()` returns `title` (not always for `NowPlaying`) and `medium`: `radio`, `podcast` or `music`. It adds `artist`, `album`, `duration` or `year` when the model has them.
 
-`mediavocab.models.signals.Signals` accepts no `album` and no `duration`. For a `Track`, a `NowPlaying` or a `PodcastEpisode` that has one, `Signals(**model.to_signals())` raises a validation error. Remove these keys first:
+`to_signals(strict=True)` gives only the fields of `mediavocab.models.signals.Signals`: the duration is `runtime`, in seconds, and there is no `album`. Give this form to `Signals`.
 
 ```py
 from mediavocab.models.signals import Signals
 from pyheartradio.models import Track
 
 track = Track(id=5, title="Example Song", artist="Example Artist", album="Example Album")
-keys = {k: v for k, v in track.to_signals().items() if k not in ("album", "duration")}
-print(Signals(**keys).artist)   # Example Artist
+print(Signals(**track.to_signals(strict=True)).artist)   # Example Artist
 ```
 
 ## A match for metadatarr
@@ -61,7 +60,7 @@ from metadatarr.resolve.entities import EntityRole, ProviderEntity
 from pyheartradio.models import Artist
 
 artist = Artist(id=100, title="Example Artist")
-signals = Signals(**artist.to_signals())
+signals = Signals(**artist.to_signals(strict=True))
 ids = ExternalIds.from_dict(artist.to_external_ids())
 match = ProviderMatch(
     provider="iheart", confidence=0.7, signals=signals, external_ids=ids,

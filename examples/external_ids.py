@@ -3,7 +3,7 @@
 Every pyheartradio model exposes two helpers:
 
   model.to_external_ids()  → Dict[str, str]  — for ExternalIds.from_dict()
-  model.to_signals()       → Dict[str, Any]  — for Signals(**...)
+  model.to_signals(strict=True) → Dict[str, Any]  — for Signals(**...)
 
 This script shows the raw output of both helpers for each entity type
 and explains the key naming conventions used in the extra dict.
