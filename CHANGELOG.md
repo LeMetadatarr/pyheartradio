@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.6a1](https://github.com/LeMetadatarr/pyheartradio/tree/0.1.6a1) (2026-12-23)
+
+[Full Changelog](https://github.com/LeMetadatarr/pyheartradio/compare/0.1.5a2...0.1.6a1)
+
+**Merged pull requests:**
+
+- fix: give Signals only the fields that it has [\#33](https://github.com/LeMetadatarr/pyheartradio/pull/33) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.1.5a2](https://github.com/LeMetadatarr/pyheartradio/tree/0.1.5a2) (2026-12-23)
 
 [Full Changelog](https://github.com/LeMetadatarr/pyheartradio/compare/0.1.5a1...0.1.5a2)
