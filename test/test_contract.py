@@ -1,0 +1,271 @@
+"""The error classes of the client contract. No network."""
+import json
+import logging
+import pathlib
+import pickle
+import random
+
+import pytest
+import requests
+
+from pyheartradio import AccessDenied, IHeartRadio, IHeartRadioError, NotFound, Unavailable, UnreadableReply
+
+FIXTURES = pathlib.Path(__file__).parent / "fixtures"
+LIVE = json.loads((FIXTURES / "live_shapes.json").read_text(encoding="utf-8"))
+SIMILAR = json.loads((FIXTURES / "similar_artists_27770.json").read_text(encoding="utf-8"))
+
+# not recorded: the shapes that the client reads
+SEARCH = {"results": {
+    "stations": [{"id": 1, "name": "S"}], "artists": [{"id": 2, "name": "A", "image": "i"}],
+    "tracks": [{"id": 3, "title": "T", "artistName": "A", "albumName": "B", "artistId": 2, "albumId": 4}],
+    "playlists": [{"id": 5, "name": "P", "urls": {"web": "w", "image": "i"}}],
+    "podcasts": [{"id": 6, "title": "C", "description": "d"}]}}
+STATION = {"hits": [{"streams": {"mp3": "http://x"}, "logo": "l", "description": "d"}]}
+PROFILE = {"albums": [{"id": 4}], "tracks": [], "relatedTo": []}
+EPISODE = {"episode": {"mediaUrl": "http://m"}}
+
+CALLS = {
+    "stations": lambda api: list(api.search_stations("jazz")),
+    "podcast": lambda api: list(api.search_podcast("jazz")),
+    "track": lambda api: list(api.search_track("jazz")),
+    "artist": lambda api: list(api.search_artist("jazz")),
+    "playlist": lambda api: list(api.search_playlist("jazz")),
+    "search": lambda api: api.search("jazz"),
+    "episodes": lambda api: list(api.get_podcast_episodes(1)),
+    "get_track": lambda api: api.get_track(1),
+    "albums": lambda api: list(api.get_artist_albums(1)),
+    "similar": lambda api: list(api.get_similar_artists(1)),
+    "now": lambda api: api.get_now_playing(1),
+}
+BY_ID = ["episodes", "get_track", "albums", "similar", "now"]
+SEARCHES = [c for c in CALLS if c not in BY_ID]
+
+
+def reply(body="", status=200, headers=None):
+    resp = requests.Response()
+    resp.status_code, resp.encoding = status, "utf-8"
+    resp._content = body.encode() if isinstance(body, str) else json.dumps(body).encode()
+    resp.headers.update(headers or {})
+    return resp
+
+
+def client(answer):
+    api = IHeartRadio()
+    api.asked = []
+
+    def get(url, params=None, timeout=None):
+        api.asked.append(url)
+        got = answer(url, params)
+        if isinstance(got, BaseException):
+            raise got
+        return got
+
+    api.session.get = get
+    return api
+
+
+def body_for(url, params):
+    for part, body in (("search/all", SEARCH), ("liveStations", STATION), ("currentTrackMeta", LIVE["now_playing"]),
+                       ("artists/profiles", PROFILE), ("/albums", LIVE["albums"]), ("getSimilar", SIMILAR),
+                       ("catalog/tracks", LIVE["track"]), ("podcast/episodes/", EPISODE)):
+        if part in url:
+            return body
+    return LIVE["episodes"] if params is None else {**LIVE["episodes_page_2"], "links": {}}
+
+
+@pytest.fixture(autouse=True)
+def waits(monkeypatch):
+    slept = []
+    monkeypatch.setattr("time.sleep", slept.append)
+    return slept
+
+
+def raised(call, answer):
+    with pytest.raises(IHeartRadioError) as caught:
+        CALLS[call](client(answer))
+    return caught.value
+
+
+@pytest.mark.parametrize("call", CALLS)
+def test_the_fixtures_answer_each_call(call):
+    assert CALLS[call](client(lambda u, p: reply(body_for(u, p))))
+
+
+@pytest.mark.parametrize("call", CALLS)
+@pytest.mark.parametrize("status, kind", [(500, Unavailable), (503, Unavailable), (429, Unavailable),
+                                          (400, Unavailable), (401, AccessDenied), (403, AccessDenied)])
+def test_an_http_error(call, status, kind):
+    error = raised(call, lambda *a: reply("", status))
+    assert isinstance(error, kind) and isinstance(error, requests.HTTPError)
+    assert error.status == status and error.response.status_code == status
+
+
+@pytest.mark.parametrize("call", BY_ID)
+def test_a_404_for_an_id_is_not_found(call):
+    error = raised(call, lambda *a: reply("", 404))
+    assert isinstance(error, NotFound) and isinstance(error, requests.HTTPError)
+
+
+@pytest.mark.parametrize("call", SEARCHES)
+def test_a_404_for_a_search_is_not_a_miss(call):
+    error = raised(call, lambda *a: reply("", 404))
+    assert isinstance(error, Unavailable) and error.status == 404
+
+
+@pytest.mark.parametrize("call", CALLS)
+def test_a_block_page_is_unavailable(call):
+    error = raised(call, lambda *a: reply("<html/>", 403, {"Content-Type": "text/html"}))
+    assert isinstance(error, Unavailable) and not isinstance(error, AccessDenied)
+
+
+@pytest.mark.parametrize("call", CALLS)
+@pytest.mark.parametrize("cause", [requests.ConnectionError, requests.ReadTimeout,
+                                   requests.exceptions.RetryError, TimeoutError])
+def test_a_network_error_is_still_that_error(call, cause):
+    first = cause("down")
+    error = raised(call, lambda *a: first)
+    assert isinstance(error, Unavailable) and isinstance(error, cause)
+    assert error.__cause__ is first and error.status is None
+    copy = pickle.loads(pickle.dumps(error))
+    assert type(copy) is type(error) and str(copy) == str(error)
+
+
+@pytest.mark.parametrize("call", CALLS)
+def test_a_page_that_is_no_json_is_unreadable(call):
+    error = raised(call, lambda *a: reply("<html>down</html>"))
+    assert isinstance(error, UnreadableReply) and isinstance(error, requests.JSONDecodeError)
+    assert error.__cause__ is not None and error.pos == 0
+    copy = pickle.loads(pickle.dumps(error))
+    assert type(copy) is type(error) and copy.pos == 0
+
+
+@pytest.mark.parametrize("call", CALLS)
+def test_another_layout_is_unreadable(call):
+    assert isinstance(raised(call, lambda *a: reply({"error": "maintenance"})), UnreadableReply)
+
+
+@pytest.mark.parametrize("call, part", [("stations", "liveStations"), ("search", "liveStations"),
+                                        ("artist", "artists/profiles"), ("episodes", "podcast/episodes/")])
+def test_a_detail_reply_of_another_layout_is_not_empty(call, part):
+    def answer(url, params):
+        return reply({"error": "maintenance"} if part in url else body_for(url, params))
+
+    assert isinstance(raised(call, answer), UnreadableReply)
+
+
+@pytest.mark.parametrize("call", CALLS)
+@pytest.mark.parametrize("seconds", ["0", "2", "60"])
+def test_a_429_with_a_short_wait_is_asked_again(call, seconds, waits):
+    refused = set()
+
+    def answer(url, params):
+        if url not in refused:
+            refused.add(url)
+            return reply("", 429, {"Retry-After": seconds})
+        return reply(body_for(url, params))
+
+    assert CALLS[call](client(answer))
+    assert waits and set(waits) == {float(seconds)}
+
+
+@pytest.mark.parametrize("call", CALLS)
+def test_a_429_with_a_long_wait_raises_at_once(call, waits):
+    error = raised(call, lambda *a: reply("", 429, {"Retry-After": "61"}))
+    assert (error.status, error.retry_after, waits) == (429, 61.0, [])
+
+
+def test_a_429_that_stays_raises(waits):
+    api = client(lambda *a: reply("", 429, {"Retry-After": "1"}))
+    with pytest.raises(Unavailable):
+        api.get_track(1)
+    assert len(api.asked) == 3 and waits == [1.0, 1.0]
+
+
+ONE_BAD = {
+    "podcast": ("podcasts", lambda got: len(got)),
+    "track": ("tracks", lambda got: len(got)),
+    "playlist": ("playlists", lambda got: len(got)),
+    "stations": ("stations", lambda got: len(got)),
+    "artist": ("artists", lambda got: len(got)),
+}
+
+
+@pytest.mark.parametrize("call", ONE_BAD)
+def test_a_bad_item_is_skipped_with_a_warning(call, caplog):
+    key, count = ONE_BAD[call]
+    results = {**SEARCH["results"], key: [{}, "text", *SEARCH["results"][key]]}
+
+    def answer(url, params):
+        return reply({"results": results} if "search/all" in url else body_for(url, params))
+
+    assert count(CALLS[call](client(answer))) == 1
+    assert [r.levelno for r in caplog.records].count(logging.WARNING) >= 1
+
+
+@pytest.mark.parametrize("call", ONE_BAD)
+def test_bad_items_only_are_unreadable(call):
+    results = {**SEARCH["results"], ONE_BAD[call][0]: [{}, "text"]}
+    assert isinstance(raised(call, lambda *a: reply({"results": results})), UnreadableReply)
+
+
+@pytest.mark.parametrize("call, body", [("albums", {"data": [{"releaseDate": "x"}, {"title": "a"}]}),
+                                        ("similar", {"artists": ["text", {"name": "a"}]})])
+def test_a_bad_item_of_a_list_is_skipped(call, body):
+    assert len(CALLS[call](client(lambda *a: reply(body)))) == 1
+
+
+def _nodes(value, path=()):
+    yield path
+    items = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ()
+    for key, child in items:
+        yield from _nodes(child, path + (key,))
+
+
+def _damage(body, rng):
+    text = json.dumps(body)
+    if rng.random() < 0.15:
+        return text[:rng.randrange(len(text))]
+    body = json.loads(text)
+    for _ in range(rng.randint(1, 3)):
+        path = rng.choice(list(_nodes(body)))
+        wrong = rng.choice([None, "x", "", 0, -1, 10 ** 30, 1.5, True, [], {}, [None], ["x"], {"a": 1}])
+        if not path:
+            body = wrong
+            continue
+        target = body
+        for key in path[:-1]:
+            target = target[key]
+        if rng.random() < 0.3:
+            del target[path[-1]]
+        else:
+            target[path[-1]] = wrong
+    return json.dumps(body)
+
+
+def test_damaged_replies_give_a_result_or_an_error_of_the_package():
+    rng = random.Random(20261223)
+    names = list(CALLS)
+    for number in range(3000):
+        call = names[number % len(names)]
+        sent = []
+
+        def answer(url, params, sent=sent):
+            body = body_for(url, params)
+            if rng.random() < 0.6:
+                text = _damage(body, rng)
+                sent.append((url, text))
+                return reply(text)
+            return reply(body)
+
+        api = client(answer)
+        api.max_workers = 1  # one order of requests for one seed
+        try:
+            got = CALLS[call](api)
+            for item in got if isinstance(got, list) else [got]:
+                if hasattr(item, "to_external_ids"):
+                    item.to_external_ids()
+                    item.to_signals()
+        except IHeartRadioError:
+            pass
+        except Exception as exc:
+            raise AssertionError(f"reply {number} ({call}): {exc!r}: {str(sent)[:600]}") from exc
