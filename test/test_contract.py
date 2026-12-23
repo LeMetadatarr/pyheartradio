@@ -156,8 +156,8 @@ def test_a_404_web_page_is_unavailable(call):
 
 
 @pytest.mark.parametrize("status, value, seconds", [
-    (408, None, None), (503, "120", 120.0), (503, "nan", None), (503, "soon", None),
-    (503, "Wed, 21 Oct 2015 07:28:00 GMT", 0.0), (429, "inf", float("inf"))])
+    (408, None, None), (503, "120", 120.0), (503, "nan", None), (503, "soon", None), (503, "1.5", None), (503, "1e3", None),
+    (503, "Wed, 21 Oct 2015 07:28:00 GMT", 0.0), (429, "inf", None)])
 def test_the_attributes_of_a_refusal(status, value, seconds):
     error = raised("get_track", lambda *a: reply("", status, {"Retry-After": value} if value else {}))
     assert isinstance(error, Unavailable)
@@ -420,3 +420,32 @@ def test_the_star_import():
     names = {}
     exec("from pyheartradio import *", names)
     assert {"IHeartRadio", "Station", "requests", "UnreadableReply"} <= set(names)
+
+
+@pytest.mark.parametrize("call", CALLS)
+def test_an_override_of_get_with_the_old_signature(call):
+    class Own(IHeartRadio):
+        def _get(self, url, params=None):
+            return super()._get(url, params)
+
+    api = Own()
+    api.session.get = lambda url, params=None, timeout=None: reply(body_for(url, params))
+    assert CALLS[call](api)
+
+
+@pytest.mark.parametrize("call", CALLS)
+@pytest.mark.parametrize("status", [0, 200])
+def test_a_transport_error_with_a_reply_below_400_has_no_status(call, status):
+    class Refused(requests.Response):
+        def raise_for_status(self):
+            raise requests.HTTPError("cut", response=self)
+
+    response = Refused()
+    response.status_code = status
+    error = raised(call, lambda *a: response) if call != "now" or status != 204 else None
+    assert isinstance(error, Unavailable) and error.status is None and "HTTP" not in str(error)
+
+
+def test_a_nan_date_costs_no_album():
+    albums = client(lambda *a: reply('{"data": [{"id": 1, "releaseDate": NaN, "year": 1999}]}')).get_artist_albums(1)
+    assert [(a.id, a.year) for a in albums] == [(1, 1999)]
