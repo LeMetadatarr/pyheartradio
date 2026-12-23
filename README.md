@@ -86,6 +86,7 @@ client.session = CacheControl(client.session)
 - [Quickstart](docs/quickstart.md)
 - [Data models](docs/models.md)
 - [API methods](docs/methods.md)
+- [Errors](docs/errors.md)
 - [metadatarr integration](docs/metadatarr.md)
 - [Advanced usage](docs/advanced.md)
 

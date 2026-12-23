@@ -158,7 +158,9 @@ playlists) in a single API call.
 | `query` | `str` | — | Free-text query |
 | `max_results` | `int` | `10` | Maximum results per entity type |
 
-Station stream URLs are fetched in parallel, same as `search_stations()`.
+Station stream URLs are fetched in parallel. When every station detail request
+fails, the call raises. When only some fail, `failed` holds the IDs of those
+stations, and the other results are there.
 Artist results from this method are stubs (`id`, `title`, `image` only) —
 use `search_artist()` for full profiles with albums, tracks, and related
 artists.
@@ -241,15 +243,19 @@ for artist in client.get_similar_artists(100):
 
 ## Error handling
 
-All methods raise standard `requests` exceptions on network or HTTP errors,
-and `pyheartradio.IHeartRadioError` for a reply that cannot be read. The two
-exceptions to this are the `None` results of `get_now_playing()` and `get_track()`.
+A failure raises a subclass of `pyheartradio.IHeartRadioError`. `NotFound`,
+`Unavailable` and `AccessDenied` are also the error of `requests`, and
+`UnreadableReply` is one only for a reply that is not JSON.
+[Errors](errors.md) lists the classes. The calls
+`get_now_playing()` and `get_track()` give `None` when there is nothing.
 
 | Exception | When |
 |---|---|
-| `requests.HTTPError` | Server returned 4xx or 5xx |
-| `requests.ConnectionError` | Network unavailable |
-| `requests.Timeout` | Request exceeded `timeout` seconds |
+| `Unavailable` (`requests.HTTPError`) | Server returned 4xx or 5xx |
+| `Unavailable` (`requests.ConnectionError`) | Network unavailable |
+| `Unavailable` (`requests.Timeout`) | Request exceeded `timeout` seconds |
+| `NotFound` | 404, not a web page, for a call with an ID |
+| `UnreadableReply` | A reply that cannot be read |
 
 ```python
 import requests
