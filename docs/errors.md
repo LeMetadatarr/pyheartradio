@@ -26,11 +26,11 @@ A malformed URL or header raises the error of `requests`, such as `requests.exce
 
 `get_track` gives `None` when the API has no track with the ID. `get_now_playing` gives `None` for HTTP 204 and 410.
 
-A result that cannot be read is skipped with a warning. When no result of a list can be read, the call raises `UnreadableReply`. When a detail request of a search or of a page fails and no other one gives a result, the first error is raised. `search()` is different: it then gives no station, logs a warning and keeps the other results. It raises only when it has no result at all.
+A result that cannot be read is skipped with a warning. When no result of a list can be read, the call raises `UnreadableReply`. When a detail request of a search or of a page fails and no other one gives a result, the first error is raised. `search()` is different for its station details: it raises the first error when every one of them fails. When only some fail, it gives the other results, and `SearchResults.failed` holds the IDs of the stations that failed.
 
-Each request can wait up to two times 60 seconds after a 429, and a call that sends several requests can wait more.
+Each request can wait up to two times 60 seconds after a 429, and a call that sends several requests can wait more. A 429 that a hook of the session raises is not sent again.
 
-A page of episodes with no readable episode is passed over with a warning when a next page follows, or when it is the last page and episodes came before. Two such pages in a row raise.
+A page of episodes with no readable episode is passed over with a warning when a next page follows, or when it is the last page and episodes came before. Two such pages in a row raise. A list that passed over such a page and gave no episode raises at its end.
 
 The fields of an artist profile vary. A profile is refused only when it is no record, or when it holds an error and no data.
 
@@ -42,7 +42,8 @@ The fields of an artist profile vary. A profile is refused only when it is no re
 | Network failure or time limit | `requests` error | `requests` error | `Unavailable` |
 | Reply that is not JSON | `requests.JSONDecodeError` | `requests.JSONDecodeError` | `UnreadableReply` |
 | Reply without its result list | Empty result | `IHeartRadioError` | `UnreadableReply` |
-| Detail reply without its data | Empty field or no station | Empty field or no station | `UnreadableReply` when all are so, else skipped |
+| Station detail without its data, or an error reply for a detail | Empty field or no station | Empty field or no station | `UnreadableReply` when all are so, else skipped |
+| Artist profile or episode detail that is `{}` | Empty fields | Empty fields | Empty fields |
 | 429 with `Retry-After` of 60 s or less | `requests.HTTPError` | `requests.HTTPError` | Waits and asks again, three attempts in total |
 | Result that cannot be read | `KeyError` or other | `KeyError` or other | Skipped with a warning |
 

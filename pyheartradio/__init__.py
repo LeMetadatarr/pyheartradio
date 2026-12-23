@@ -86,10 +86,11 @@ def _built(raws: list, build) -> list:
 
 def _retry_after(response) -> Optional[float]:
     """The ``Retry-After`` of *response* in seconds, given as such or as a date."""
-    value = (response.headers or {}).get("Retry-After")
+    value = (getattr(response, "headers", None) or {}).get("Retry-After")
     if value is None:
         return None
-    if value.strip().isdecimal():
+    value = str(value).strip()  # a reply of the caller can hold a number
+    if value.isdecimal():
         return float(value)
     try:
         return max(parsedate_to_datetime(value).timestamp() - time.time(), 0.0)
@@ -154,13 +155,13 @@ class IHeartRadio:
                 if (getattr(reply, "status_code", None) or 0) >= 400:  # raised by a hook
                     raise refused(url, reply, exc, _retry_after(reply), isinstance(url, _ItemURL)) from exc
                 raise request_failed(url, exc) from exc
-            if allow and resp.status_code in allow:
+            if allow and getattr(resp, "status_code", None) in allow:
                 return resp
             try:
                 resp.raise_for_status()
                 return resp
             except OSError as exc:
-                status = resp.status_code
+                status = getattr(resp, "status_code", None)
                 wait = _retry_after(resp) if status in (429, 503) else None
                 if status != 429 or wait is None or wait > MAX_RETRY_WAIT or attempt == _ATTEMPTS:
                     raise refused(url, resp, exc, wait, isinstance(url, _ItemURL)) from exc
@@ -199,10 +200,11 @@ class IHeartRadio:
         base.update(flags)
         return base
 
-    def _parallel(self, fn, items: list) -> List[tuple]:
+    def _parallel(self, fn, items: list, partial: bool = False) -> List[tuple]:
         """Run ``fn(item)`` for each item in parallel; return (item, result) pairs
         in the original order. Items whose fetch raised are logged and skipped;
-        when a fetch raised and no other gave a result, the first error is raised."""
+        when a fetch raised and no other gave a result, the first error is raised.
+        With *partial*, it is raised only when every fetch raised."""
         if not items:
             return []
         results: dict = {}
@@ -218,7 +220,7 @@ class IHeartRadio:
                     LOG.warning("detail request failed for %s: %s", reprlib.repr(items[idx]), exc)
                 else:
                     results[idx] = (items[idx], fut.result())
-        if errors and all(result is None for _, result in results.values()):
+        if errors and (not results if partial else all(r is None for _, r in results.values())):
             raise errors[0]
         return [results[i] for i in sorted(results)]
 
@@ -446,25 +448,20 @@ class IHeartRadio:
         station_raws, artist_raws, track_raws, playlist_raws, podcast_raws = self._search(
             query, max_results, "station", "artist", "track", "playlist", "podcast")
 
-        failure = None
-        try:
-            stations = [station for _, station in
-                        self._parallel(self._fetch_station, _built(station_raws, _record)) if station]
-        except IHeartRadioError as exc:
-            stations, failure = [], exc
+        records = _built(station_raws, _record)
+        found = self._parallel(self._fetch_station, records, partial=True)
+        stations = [station for _, station in found if station]
+        answered = [raw for raw, _ in found]
+        failed = [raw["id"] for raw in records if raw not in answered]
         podcasts = _built(podcast_raws, self._podcast_from_raw)
         artists = _built(artist_raws,
                          lambda r: Artist(id=r["id"], title=r.get("name", ""), image=r.get("image", "")))
         tracks = _built(track_raws, self._track_from_raw)
         playlists = _built(playlist_raws, self._playlist_from_raw)
 
-        if failure is not None:
-            if not (podcasts or artists or tracks or playlists):
-                raise failure
-            LOG.warning("search %r: no station could be read: %s", query, failure)
-
         return SearchResults(query=query, stations=stations, podcasts=podcasts,
-                             artists=artists, tracks=tracks, playlists=playlists)
+                             artists=artists, tracks=tracks, playlists=playlists,
+                             failed=failed)
 
     # ------------------------------------------------------------------
     # Direct lookup methods
@@ -490,7 +487,7 @@ class IHeartRadio:
         """
         url = _ItemURL(self.now_playing_url.format(stream_id=station_id))
         resp = self._request(url, allow=(204, 410))
-        if resp.status_code in (204, 410):
+        if getattr(resp, "status_code", None) in (204, 410):
             return None
         data = self._json(url, resp)
         # an empty reply or an empty track is a station between tracks
@@ -548,6 +545,7 @@ class IHeartRadio:
 
         params, seen, left = None, set(), max_results
         given = unreadable = 0
+        skipped = None  # raised at the end when the list gave nothing
         while left is None or left > 0:
             res = self._get(_ItemURL(url) if params is None else url, params)
             listed = _listed(res, "data")
@@ -556,7 +554,7 @@ class IHeartRadio:
             try:
                 raws, unreadable = _built(listed, _record)[:left], 0
             except UnreadableReply as exc:
-                unreadable += 1
+                unreadable, skipped = unreadable + 1, exc
                 # one such page is passed over; two in a row would flood the API
                 if unreadable > 1 or not (page or given):
                     raise
@@ -576,14 +574,16 @@ class IHeartRadio:
             if left is not None:
                 left -= len(raws)
             if not listed or not page:
-                return
+                break
             if not isinstance(links, dict) or not isinstance(page, (str, int)):
                 wrong = TypeError if isinstance(links, dict) else AttributeError
                 raise also(UnreadableReply, wrong)(f"{url}: the link to the next page cannot be read")
             if page in seen:
-                return
+                break
             seen.add(page)
             params = {"pageKey": page}
+        if skipped is not None and not given:
+            raise skipped
 
     def get_track(self, track_id: int) -> Optional[Track]:
         """Fetch a track by its iHeartRadio ID.

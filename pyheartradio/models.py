@@ -275,6 +275,8 @@ class SearchResults:
     artists: List[Artist] = field(default_factory=list)
     tracks: List[Track] = field(default_factory=list)
     playlists: List[Playlist] = field(default_factory=list)
+    #: IDs of the stations whose detail request failed
+    failed: List[int] = field(default_factory=list)
 
     def __bool__(self) -> bool:
         return any([self.stations, self.podcasts, self.artists,

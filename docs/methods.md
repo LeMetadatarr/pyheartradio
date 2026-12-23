@@ -158,7 +158,9 @@ playlists) in a single API call.
 | `query` | `str` | — | Free-text query |
 | `max_results` | `int` | `10` | Maximum results per entity type |
 
-Station stream URLs are fetched in parallel, same as `search_stations()`.
+Station stream URLs are fetched in parallel. When every station detail request
+fails, the call raises. When only some fail, `failed` holds the IDs of those
+stations, and the other results are there.
 Artist results from this method are stubs (`id`, `title`, `image` only) —
 use `search_artist()` for full profiles with albums, tracks, and related
 artists.

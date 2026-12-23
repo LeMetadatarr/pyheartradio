@@ -26,7 +26,8 @@ client = IHeartRadio(max_workers=1)    # sequential, useful for debugging
 A failed detail fetch is logged as a warning and its result is skipped. When
 every detail fetch of a search or of a page fails, the first error is raised.
 After a 429 with a `Retry-After` of 60 seconds or less, a request waits and is
-sent again, three attempts in total.
+sent again, three attempts in total. A 429 that a hook of the session raises is
+not sent again.
 Adjust `timeout` if your network has higher
 latency.
 
