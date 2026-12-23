@@ -200,15 +200,17 @@ class IHeartRadio:
         base.update(flags)
         return base
 
-    def _parallel(self, fn, items: list, partial: bool = False) -> List[tuple]:
+    def _parallel(self, fn, items: list, partial: bool = False,
+                  errors: Optional[list] = None) -> List[tuple]:
         """Run ``fn(item)`` for each item in parallel; return (item, result) pairs
         in the original order. Items whose fetch raised are logged and skipped;
         when a fetch raised and no other gave a result, the first error is raised.
-        With *partial*, it is raised only when every fetch raised."""
+        With *partial*, it is raised only when every fetch raised. *errors*
+        collects what was raised."""
         if not items:
             return []
         results: dict = {}
-        errors: list = []
+        errors = [] if errors is None else errors
         workers = max(1, min(self.max_workers, len(items)))
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futures = {pool.submit(fn, item): i for i, item in enumerate(items)}
@@ -449,7 +451,8 @@ class IHeartRadio:
             query, max_results, "station", "artist", "track", "playlist", "podcast")
 
         records = _built(station_raws, _record)
-        found = self._parallel(self._fetch_station, records, partial=True)
+        errors: list = []
+        found = self._parallel(self._fetch_station, records, partial=True, errors=errors)
         stations = [station for _, station in found if station]
         answered = [raw for raw, _ in found]
         failed = [raw["id"] for raw in records if raw not in answered]
@@ -459,9 +462,12 @@ class IHeartRadio:
         tracks = _built(track_raws, self._track_from_raw)
         playlists = _built(playlist_raws, self._playlist_from_raw)
 
-        return SearchResults(query=query, stations=stations, podcasts=podcasts,
-                             artists=artists, tracks=tracks, playlists=playlists,
-                             failed=failed)
+        found = SearchResults(query=query, stations=stations, podcasts=podcasts,
+                              artists=artists, tracks=tracks, playlists=playlists,
+                              failed=failed)
+        if errors and not found:  # a failure and no result at all
+            raise errors[0]
+        return found
 
     # ------------------------------------------------------------------
     # Direct lookup methods

@@ -243,6 +243,22 @@ to_signals()      → {"title": "80s Hits", "medium": "music"}
 
 ---
 
+## SearchResults
+
+What `search()` returns.
+
+| Field | Type | Description |
+|---|---|---|
+| `query` | `str` | The query |
+| `stations` | `List[Station]` | Stations with a stream |
+| `podcasts` | `List[Podcast]` | Podcasts |
+| `artists` | `List[Artist]` | Artists, with `id`, `title` and `image` only |
+| `tracks` | `List[Track]` | Tracks |
+| `playlists` | `List[Playlist]` | Playlists |
+| `failed` | `List[int]` | IDs of the stations whose detail request failed |
+
+---
+
 ## Common patterns
 
 ### Check if a result has a stream
