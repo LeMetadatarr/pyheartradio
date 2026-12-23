@@ -8,14 +8,14 @@ dynamic = ["version"]
 description = "iHeartRadio API client"
 license = { text = "Apache-2.0" }
 authors = [{ name = "JarbasAi", email = "jarbasai@mailfence.com" }]
-requires-python = ">=3.8"
+requires-python = ">=3.11"
 dependencies = ["requests"]
 
 [project.optional-dependencies]
-test = ["pytest", "pytest-timeout", "pytest-cov", "vcrpy", "pytest-vcr"]
+test = ["pytest", "pytest-timeout", "pytest-cov", "vcrpy", "pytest-vcr", "mediavocab>=2.0.0a1"]
 
 [project.urls]
-Homepage = "https://github.com/TigreGotico/pyheartradio"
+Homepage = "https://github.com/LeMetadatarr/pyheartradio"
 
 [tool.setuptools.dynamic]
 version = { attr = "pyheartradio.version.__version__" }

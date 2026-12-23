@@ -1,160 +1,46 @@
-# API methods
+# Methods
+<!-- agent-hint
+covers: arguments, results and requests of each call
+source: pyheartradio/__init__.py
+generated: no
+verify: python ../.github/scripts/check_examples.py
+see: index.md
+-->
 
-All methods live on the `IHeartRadio` class.
+`IHeartRadio(timeout=10, max_workers=6)`: `timeout` is the limit of one request in seconds, `max_workers` the number of detail requests at one time. All calls below send requests to iheart.com.
 
-```python
-from pyheartradio import IHeartRadio
-client = IHeartRadio(timeout=10)
-```
+## Searches
 
----
+`max_results` is 10 by default.
 
-## `IHeartRadio(timeout=10)`
+| Method | Returns | Requests |
+| :--- | :--- | :--- |
+| `search_stations(search_term, max_results=10)` | iterator of `Station` | one, and one for each result |
+| `search_podcast(search_term, max_results=10)` | iterator of `Podcast` | one |
+| `search_track(search_term, max_results=10)` | iterator of `Track` | one |
+| `search_artist(search_term, max_results=10)` | iterator of `Artist` with albums, tracks and related artists | one, and one for each result |
+| `search_playlist(search_term, max_results=10)` | iterator of `Playlist` | one |
+| `search(query, max_results=10)` | `SearchResults` | one, and one for each station |
 
-| Parameter | Type | Default | Description |
-|---|---|---|---|
-| `timeout` | `int` | `10` | HTTP request timeout in seconds |
+`search` asks for `max_results` of each type. Its artists have `id`, `title` and `image` only. Use `search_artist` for the profiles.
 
-The client creates a single `requests.Session` that is reused for all calls.
-To use a custom session (e.g. with proxy settings or retry adapters) assign
-it directly after construction:
+An iterator sends nothing until you read the first item.
 
-```python
-import requests
-from requests.adapters import HTTPAdapter, Retry
+## Lookups
 
-client = IHeartRadio()
-retry = Retry(total=3, backoff_factor=0.5)
-client.session.mount("https://", HTTPAdapter(max_retries=retry))
-```
+| Method | Returns | When there is nothing |
+| :--- | :--- | :--- |
+| `get_now_playing(station_id)` | `NowPlaying` | `None` (HTTP 204 or 410) |
+| `get_track(track_id)` | `Track` | `None` |
+| `get_artist_albums(artist_id)` | iterator of `Album` | empty |
+| `get_similar_artists(artist_id)` | iterator of `Artist` | empty |
+| `get_podcast_episodes(podcast_id, max_results=None)` | iterator of `PodcastEpisode` | empty |
 
----
+`get_track` with an id out of the range of the API raises `requests.HTTPError` (HTTP 400).
 
-## `search_stations(search_term)` → `Iterator[Station]`
+`get_podcast_episodes` gives all episodes, or `max_results` of them. It asks for one page of 20 episodes when the iterator reaches it, and then for the stream address of each episode of the page. A podcast of 500 episodes takes 525 requests. Set `max_results`, or stop the loop, to send fewer.
 
-Search for live radio stations.
-
-| Parameter | Type | Description |
-|---|---|---|
-| `search_term` | `str` | Free-text query, e.g. `"jazz"`, `"WNYC"`, `"90s hits"` |
-
-Each yielded `Station` is guaranteed to have a non-empty `.stream` URL.
-Results without a playable stream are silently skipped.
-
-**Two HTTP calls per station result** (search + stream-URL lookup).
-
-```python
-for s in client.search_stations("NPR"):
-    print(s.title, s.stream)
-```
+See [Errors](errors.md) for the failures.
 
 ---
-
-## `search_podcast(search_term)` → `Iterator[Podcast]`
-
-Search for podcast shows.
-
-| Parameter | Type | Description |
-|---|---|---|
-| `search_term` | `str` | Show name, topic, or host |
-
-**One HTTP call** (search only).
-
-```python
-podcast = next(client.search_podcast("Serial"), None)
-```
-
----
-
-## `get_podcast_episodes(podcast_id)` → `Iterator[PodcastEpisode]`
-
-Retrieve episodes for a podcast.
-
-| Parameter | Type | Description |
-|---|---|---|
-| `podcast_id` | `int` | The numeric iHeartRadio podcast ID |
-
-**One HTTP call per episode** (episode list + per-episode stream URL lookup).
-
-```python
-for ep in client.get_podcast_episodes(podcast.id):
-    print(ep.title, ep.stream)
-```
-
----
-
-## `search_track(search_term)` → `Iterator[Track]`
-
-Search for music tracks.
-
-| Parameter | Type | Description |
-|---|---|---|
-| `search_term` | `str` | Track title, artist, or keyword |
-
-**One HTTP call** (search only).
-
-> Stream URLs are not available for tracks via the public API.
-
-```python
-for t in client.search_track("Heroes David Bowie"):
-    print(t.title, t.artist)
-```
-
----
-
-## `search_artist(search_term)` → `Iterator[Artist]`
-
-Search for artists, with profile data (albums, top tracks, related artists).
-
-| Parameter | Type | Description |
-|---|---|---|
-| `search_term` | `str` | Artist or band name |
-
-**Two HTTP calls per artist result** (search + artist profile).
-
-```python
-for a in client.search_artist("The Beatles"):
-    print(a.title, len(a.albums), "albums")
-```
-
----
-
-## `search_playlist(search_term)` → `Iterator[Playlist]`
-
-Search for curated playlists.
-
-| Parameter | Type | Description |
-|---|---|---|
-| `search_term` | `str` | Mood, genre, or keyword |
-
-**One HTTP call** (search only).
-
-```python
-for pl in client.search_playlist("lo-fi study"):
-    print(pl.title, pl.url)
-```
-
----
-
-## Error handling
-
-All methods raise standard `requests` exceptions on network or HTTP errors:
-
-| Exception | When |
-|---|---|
-| `requests.HTTPError` | Server returned 4xx or 5xx |
-| `requests.ConnectionError` | Network unavailable |
-| `requests.Timeout` | Request exceeded `timeout` seconds |
-
-```python
-import requests
-
-try:
-    stations = list(client.search_stations("jazz"))
-except requests.HTTPError as exc:
-    print(f"HTTP {exc.response.status_code}")
-except requests.Timeout:
-    print("Request timed out")
-except requests.ConnectionError:
-    print("No network")
-```
+[← Prev](models.md) · [Home](index.md) · [Next →](errors.md)

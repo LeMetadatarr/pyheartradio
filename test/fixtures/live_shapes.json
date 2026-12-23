@@ -1,0 +1,197 @@
+{
+ "track": {
+  "tracks": [
+   {
+    "id": 26884770,
+    "title": "J.S. Bach: Air on the G-String (Arr. for Jazz Trio from Orch",
+    "artistId": 40044,
+    "artistName": "Jacques Loussier Trio",
+    "imageUrl": "http://image.iheart.com/ihr-ingestion-pipeline-production-um",
+    "albumId": 26884768,
+    "albumName": "My Personal Favorites: The Jacques Loussier Trio Plays Bach",
+    "duration": 214,
+    "lyricsId": 0,
+    "publisher": "℗ 2004 Telarc International Corp.",
+    "trackNumber": 1,
+    "playbackRights": {
+     "onDemand": true
+    },
+    "explicitLyrics": false,
+    "volume": 1
+   }
+  ]
+ },
+ "albums": {
+  "meta": {},
+  "data": [
+   {
+    "albumId": 169972731,
+    "artistName": "Smooth Jazz Motown Instrumentals",
+    "artistId": 752250,
+    "title": "Smooth Jazz - Sensual Instrumentals",
+    "releaseDate": 1544659200000,
+    "image": "http://image.iheart.com/ihr-ingestion-pipeline-production-fu",
+    "tracks": [
+     {
+      "id": 169972745,
+      "title": "Romantic Sensuality",
+      "albumInfo": {
+       "trackNumber": 14
+      }
+     },
+     {
+      "id": 169972735,
+      "title": "Imagine",
+      "albumInfo": {
+       "trackNumber": 4
+      }
+     }
+    ],
+    "copyright": "Smooth Jazz Motown Instrumentals",
+    "publisher": "Smooth Jazz Motown Instrumentals",
+    "explicitLyrics": false,
+    "displayable": true,
+    "totalSongs": 15
+   },
+   {
+    "albumId": 169952331,
+    "artistName": "Smooth Jazz Motown Instrumentals",
+    "artistId": 752250,
+    "title": "The Jazz Crowd",
+    "releaseDate": 1521072000000,
+    "image": "http://image.iheart.com/ihr-ingestion-pipeline-production-fu",
+    "tracks": [
+     {
+      "id": 169952335,
+      "title": "Heat Wave",
+      "albumInfo": {
+       "trackNumber": 4
+      }
+     },
+     {
+      "id": 169952341,
+      "title": "Feel Like Making Love (slow version)",
+      "albumInfo": {
+       "trackNumber": 10
+      }
+     }
+    ],
+    "copyright": "Smooth Jazz Motown Instrumentals",
+    "publisher": "Smooth Jazz Motown Instrumentals",
+    "explicitLyrics": false,
+    "displayable": true,
+    "totalSongs": 10
+   }
+  ],
+  "links": {}
+ },
+ "now_playing": {
+  "artistId": 12851,
+  "albumId": 400967295,
+  "trackId": 400967296,
+  "title": "The Phoenix",
+  "artist": "Euge Groove",
+  "album": "The Phoenix",
+  "trackDuration": 320,
+  "imagePath": "http://image.iheart.com/ihr-ingestion-pipeline-production-in",
+  "explicitLyrics": false,
+  "startTime": 1797979069000,
+  "endTime": 1797979327000,
+  "playbackRights": {
+   "onDemand": true
+  },
+  "dataSource": "Pnp"
+ },
+ "episodes": {
+  "data": [
+   {
+    "id": 352544906,
+    "podcastId": 18894587,
+    "podcastSlug": "19-radiolab",
+    "title": "Don't Open the Box",
+    "duration": 4197,
+    "isExplicit": false,
+    "isInteractive": false,
+    "description": "<p>At the beginning of every semester, Matthew Slater walks ",
+    "startDate": 1797588000000,
+    "transcriptionAvailable": false,
+    "imageUrl": "https://i.iheart.com/v3/url/aHR0cHM6Ly9pbWFnZS5zaW1wbGVjYXN0",
+    "mimeTypes": [
+     "audio/mpeg"
+    ]
+   },
+   {
+    "id": 352312354,
+    "podcastId": 18894587,
+    "podcastSlug": "19-radiolab",
+    "title": "Terrestrials: The Dark",
+    "duration": 2458,
+    "isExplicit": false,
+    "isInteractive": false,
+    "description": "<p>As an extra holiday treat, and because it features one of",
+    "startDate": 1797346800000,
+    "transcriptionAvailable": false,
+    "imageUrl": "https://i.iheart.com/v3/url/aHR0cHM6Ly9pbWFnZS5zaW1wbGVjYXN0",
+    "mimeTypes": [
+     "audio/mpeg"
+    ]
+   }
+  ],
+  "links": {
+   "next": "AAAAAgEAAAAJc3RhcnREYXRlAAAABGRlc2P_AAAAABRVTZ4AAAGf_7bVAA"
+  },
+  "meta": {}
+ },
+ "episodes_page_2": {
+  "data": [
+   {
+    "id": 340542445,
+    "podcastId": 18894587,
+    "podcastSlug": "19-radiolab",
+    "title": "Red Herring",
+    "duration": 2164,
+    "isExplicit": false,
+    "isInteractive": false,
+    "description": "<p>It was the early '80s, the height of the Cold War, when s",
+    "startDate": 1786096800000,
+    "transcriptionAvailable": false,
+    "imageUrl": "https://i.iheart.com/v3/url/aHR0cHM6Ly9pbWFnZS5zaW1wbGVjYXN0",
+    "mimeTypes": [
+     "audio/mpeg"
+    ]
+   },
+   {
+    "id": 340012754,
+    "podcastId": 18894587,
+    "podcastSlug": "19-radiolab",
+    "title": "The Shoe Thrower",
+    "duration": 4649,
+    "isExplicit": false,
+    "isInteractive": false,
+    "description": "<p>When no one seems to be listening, how far do you go to b",
+    "startDate": 1785492000000,
+    "transcriptionAvailable": false,
+    "imageUrl": "https://i.iheart.com/v3/url/aHR0cHM6Ly9pbWFnZS5zaW1wbGVjYXN0",
+    "mimeTypes": [
+     "audio/mpeg"
+    ]
+   }
+  ],
+  "links": {
+   "next": "AAAAAwEAAAAJc3RhcnREYXRlAAAABGRlc2P_AAAAABOb9LkAAAGdUskJAA"
+  },
+  "meta": {}
+ },
+ "unknown_stream_400": {
+  "code": 400,
+  "reason": [
+   "stream not found: 999999999"
+  ],
+  "fields": [
+   {
+    "field": "stream Id",
+    "detail": "stream.not.found"
+   }
+  ]
+ }
+}

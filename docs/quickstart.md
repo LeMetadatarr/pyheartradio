@@ -1,111 +1,100 @@
 # Quickstart
-
-Get your first results in under 5 minutes.
+<!-- agent-hint
+covers: install, first calls, example without requests
+source: pyheartradio/__init__.py
+generated: no
+verify: python ../.github/scripts/check_examples.py
+see: index.md
+-->
 
 ## Install
 
+The package needs Python 3.11 or later. Give `--prerelease=allow`: without it you get 0.1.0, which is older than these pages.
+
 ```bash
-pip install pyheartradio
+uv venv
+source .venv/bin/activate
+uv pip install --prerelease=allow pyheartradio
 ```
 
-## Create a client
+You need no key and no account. You are responsible for the terms of iHeartRadio.
 
-```python
+## First call
+
+This example sends requests to iheart.com.
+
+```py
 from pyheartradio import IHeartRadio
 
 client = IHeartRadio()
+for station in client.search_stations("jazz", max_results=3):
+    print(station.title, station.stream)
 ```
 
-No API key, no account, no configuration required.
+Give `station.stream` to a media player.
 
-To customise the HTTP timeout (default is 10 seconds):
+## Without requests
+
+The client sends each request through `client.session`. This session answers from made-up replies, so the example runs offline.
 
 ```python
-client = IHeartRadio(timeout=5)
+import json
+
+import requests
+
+from pyheartradio import IHeartRadio
+
+
+class MadeUpReplies:
+    replies = {
+        "search/all": {"results": {"stations": [{"id": 1, "name": "Example FM"}]}},
+        "liveStations/1": {"hits": [{"description": "Made-up station", "logo": "https://cdn.example/logo.png",
+                                     "streams": {"hls_stream": "https://cdn.example/live.m3u8",
+                                                 "shoutcast_stream": "https://cdn.example/live.aac"}}]},
+        "currentTrackMeta": {"title": "Example Song", "artist": "Example Artist"},
+    }
+
+    def get(self, url, params=None, timeout=None):
+        response = requests.Response()
+        response.status_code = 200
+        body = next(reply for end, reply in self.replies.items() if url.endswith(end))
+        response._content = json.dumps(body).encode()
+        return response
+
+
+client = IHeartRadio()
+client.session = MadeUpReplies()
+
+station = next(client.search_stations("example"))
+print(station.title, station.stream)
+
+playing = client.get_now_playing(station.id)
+if playing is not None:
+    print(playing.artist, "-", playing.title)
 ```
 
-## Search for a radio station
-
-```python
-for station in client.search_stations("classic rock"):
-    print(station.title)         # "Classic Rock 101.1"
-    print(station.stream)        # "https://…/stream.mp3"
-    print(station.description)
-    print(station.image)
-    print(station.id)            # numeric iHeartRadio ID
+```text
+Example FM https://cdn.example/live.aac
+Example Artist - Example Song
 ```
 
-Pass the stream URL directly to any media player:
+## One result
 
-```bash
-mpv "https://…/stream.mp3"
+A search returns an iterator. `next()` with a default does not raise when there is no result.
+
+```py
+station = next(client.search_stations("WNYC", max_results=1), None)
 ```
 
-## Search for a podcast
+## More calls
 
-```python
-for podcast in client.search_podcast("true crime"):
-    print(podcast.title)
-    print(podcast.id)
+```py
+for podcast in client.search_podcast("radiolab", max_results=1):
+    for episode in client.get_podcast_episodes(podcast.id, max_results=5):
+        print(episode.title, episode.stream)
 ```
 
-### Get episodes for that podcast
+The scripts in [`examples/`](../examples/) send requests to iheart.com.
 
-```python
-podcast = next(client.search_podcast("Radiolab"))
-for ep in client.get_podcast_episodes(podcast.id):
-    print(ep.title, ep.duration, ep.stream)
-```
-
-Each episode has a direct `.stream` URL you can play immediately.
-
-## Search for an artist
-
-```python
-for artist in client.search_artist("David Bowie"):
-    print(artist.title)
-    print(len(artist.albums))
-    print(len(artist.related_artists))
-```
-
-## Search for a track
-
-```python
-for track in client.search_track("Heroes"):
-    print(track.title, track.artist, track.album)
-```
-
-> **Note:** iHeartRadio does not expose stream URLs for individual tracks
-> via the public API.  Use stations or podcast episodes for playable content.
-
-## Search for a playlist
-
-```python
-for pl in client.search_playlist("workout"):
-    print(pl.title, pl.url)
-```
-
-## Read a single result safely
-
-Use `next()` with a default to avoid `StopIteration` when there are no results:
-
-```python
-station = next(client.search_stations("WNYC"), None)
-if station:
-    print(station.stream)
-```
-
-## Collect all results
-
-All search methods return iterators.  Wrap in `list()` to materialise them:
-
-```python
-stations = list(client.search_stations("jazz"))
-print(f"{len(stations)} stations found")
-```
-
-## Next steps
-
-- [Data models](models.md) — what fields each result type carries
-- [API methods](methods.md) — all parameters
-- [metadatarr integration](metadatarr.md) — canonical IDs, cross-provider resolution
+---
+[← Prev](index.md) · [Home](index.md) · [Next →](models.md)

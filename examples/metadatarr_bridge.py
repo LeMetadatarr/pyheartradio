@@ -7,7 +7,7 @@ Demonstrates three patterns:
 2. Artist   → EntityRole.ARTIST  + Signals → cross-provider resolution
 3. Podcast  → EntityRole.CHANNEL + episode stream URLs
 
-Requires:  pip install metadatarr mediavocab
+Requires:  uv pip install --prerelease=allow metadatarr mediavocab
 
 Run:
     python examples/metadatarr_bridge.py
@@ -17,15 +17,14 @@ from __future__ import annotations
 try:
     from mediavocab.models import ExternalIds
     from mediavocab.models.signals import Signals
-    from mediavocab import MediaType
+    from metadatarr.resolve.base import ProviderMatch
     from metadatarr.resolve.entities import EntityRole, ProviderEntity
-    from metadatarr.resolve.base import ProviderMatch, consolidate
     HAS_METADATARR = True
 except ImportError:
     HAS_METADATARR = False
 
 from pyheartradio import IHeartRadio
-from pyheartradio.models import Artist, PodcastEpisode, Station
+from pyheartradio.models import Artist
 
 client = IHeartRadio()
 
@@ -61,7 +60,7 @@ def artist_to_provider_match(artist: Artist) -> "ProviderMatch | None":
     """Wrap a pyheartradio Artist as a ProviderMatch for metadatarr."""
     if not HAS_METADATARR:
         return None
-    signals = Signals(**artist.to_signals())
+    signals = Signals(**artist.to_signals(strict=True))
     external_ids = ExternalIds.from_dict(artist.to_external_ids())
     entity = ProviderEntity(
         role=EntityRole.ARTIST,
