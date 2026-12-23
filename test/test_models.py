@@ -47,7 +47,7 @@ def test_now_playing_to_signals():
     sig = np.to_signals()
     assert sig["title"] == "Heroes"
     assert sig["artist"] == "David Bowie"
-    assert sig["duration"] == 360
+    assert sig["runtime"] == 360
     assert sig["medium"] == "music"
 
 
@@ -102,13 +102,13 @@ def test_podcast_episode_external_ids_all_keys():
 def test_podcast_episode_signals_with_duration():
     ep = PodcastEpisode(id=9, title="Ep", duration=1800)
     sig = ep.to_signals()
-    assert sig["duration"] == 1800
+    assert sig["runtime"] == 1800
     assert sig["medium"] == "podcast"
 
 
 def test_podcast_episode_signals_without_duration():
     ep = PodcastEpisode(id=9, title="Ep")
-    assert "duration" not in ep.to_signals()
+    assert "runtime" not in ep.to_signals()
 
 
 def test_track_external_ids():
@@ -118,18 +118,16 @@ def test_track_external_ids():
     assert ids["iheart_artist_id"] == "100"
 
 
-def test_track_signals_with_artist_album():
+def test_track_signals_with_artist():
     t = Track(id=5, title="Heroes", artist="David Bowie", album="Heroes")
     sig = t.to_signals()
     assert sig["artist"] == "David Bowie"
-    assert sig["album"] == "Heroes"
     assert sig["medium"] == "music"
 
 
 def test_track_signals_empty_artist_omitted():
     t = Track(id=5, title="Heroes")
     assert "artist" not in t.to_signals()
-    assert "album" not in t.to_signals()
 
 
 def test_artist_external_ids():

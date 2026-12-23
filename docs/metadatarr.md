@@ -58,15 +58,16 @@ for s in ids.streams:
 | `title` | Yes | Yes | Yes | Yes |
 | `medium` | `"radio"` | `"podcast"` | `"music"` | `"music"` |
 | `artist` | No | No | Yes, when set | No |
-| `album` | No | No | Yes, when set | No |
-| `duration` | No | Yes, when set | No | No |
+| `runtime` | No | Yes, when the duration is set | No | No |
+
+`NowPlaying` gives `artist` when set and `runtime` when the duration is set. `Signals` has no field for an album: read `.album` of the model.
 
 ```python
 from mediavocab.models.signals import Signals
 
 track = next(client.search_track("Heroes"))
 signals = Signals(**track.to_signals())
-# Signals(title="Heroes", medium=<MediaType.MUSIC>, artist="David Bowie", album="Heroes")
+# Signals(title="Heroes", medium=<MediaType.MUSIC>, artist="David Bowie")
 ```
 
 ## ProviderMatch: wrapping results for metadatarr resolution

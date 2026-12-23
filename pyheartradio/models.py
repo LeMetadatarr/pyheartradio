@@ -83,10 +83,8 @@ class NowPlaying:
             sig["title"] = self.title
         if self.artist:
             sig["artist"] = self.artist
-        if self.album:
-            sig["album"] = self.album
         if self.duration is not None:
-            sig["duration"] = self.duration
+            sig["runtime"] = self.duration
         return sig
 
     def to_external_ids(self) -> Dict[str, str]:
@@ -177,7 +175,7 @@ class PodcastEpisode:
     def to_signals(self) -> Dict[str, Any]:
         sig: Dict[str, Any] = {"title": self.title, "medium": "podcast"}
         if self.duration is not None:
-            sig["duration"] = self.duration
+            sig["runtime"] = self.duration
         return sig
 
 
@@ -213,8 +211,6 @@ class Track:
         sig: Dict[str, Any] = {"title": self.title, "medium": "music"}
         if self.artist:
             sig["artist"] = self.artist
-        if self.album:
-            sig["album"] = self.album
         return sig
 
 

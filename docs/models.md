@@ -69,7 +69,7 @@ broadcast now-playing metadata.
 
 ```python
 to_external_ids() → {"iheart_station_id": "7556"}
-to_signals()      → {"medium": "music", "title": "…", "artist": "…"}
+to_signals()      → {"medium": "music", "title": "…", "artist": "…", "runtime": 214}
 ```
 
 Only the fields that are actually set are included in `to_signals()`.
@@ -128,10 +128,10 @@ class PodcastEpisode:
 }
 ```
 
-`to_signals()` includes duration when available:
+`to_signals()` gives the duration as `runtime`, when available:
 
 ```python
-{"title": "Colors", "medium": "podcast", "duration": 3240}
+{"title": "Colors", "medium": "podcast", "runtime": 3240}
 ```
 
 ---
@@ -160,7 +160,7 @@ class Track:
 ```python
 to_external_ids() → {"iheart_track_id": "555", "iheart_artist_id": "100"}
 to_signals()      → {"title": "Heroes", "medium": "music",
-                      "artist": "David Bowie", "album": "Heroes"}
+                      "artist": "David Bowie"}
 ```
 
 ---

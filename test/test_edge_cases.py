@@ -300,7 +300,7 @@ def test_get_now_playing_imageUrl_alias(client):
 
 def test_get_now_playing_no_duration_in_signals():
     np = NowPlaying(station_id=1, title="T", artist="A")
-    assert "duration" not in np.to_signals()
+    assert "runtime" not in np.to_signals()
 
 
 def test_get_now_playing_track_key_fallback(client):
@@ -435,8 +435,7 @@ def test_now_playing_signals_full():
     sig = np.to_signals()
     assert sig["title"] == "T"
     assert sig["artist"] == "A"
-    assert sig["album"] == "B"
-    assert sig["duration"] == 120
+    assert sig["runtime"] == 120
     assert sig["medium"] == "music"
 
 
@@ -445,6 +444,5 @@ def test_now_playing_signals_empty_fields_omitted():
     sig = np.to_signals()
     assert "title" not in sig
     assert "artist" not in sig
-    assert "album" not in sig
-    assert "duration" not in sig
+    assert "runtime" not in sig
     assert sig["medium"] == "music"
