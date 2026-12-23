@@ -250,7 +250,7 @@ A failure raises a subclass of `pyheartradio.IHeartRadioError`, which is also th
 | `Unavailable` (`requests.HTTPError`) | Server returned 4xx or 5xx |
 | `Unavailable` (`requests.ConnectionError`) | Network unavailable |
 | `Unavailable` (`requests.Timeout`) | Request exceeded `timeout` seconds |
-| `NotFound` | 404 for a call with an ID |
+| `NotFound` | 404, not a web page, for a call with an ID |
 | `UnreadableReply` | A reply that cannot be read |
 
 ```python
