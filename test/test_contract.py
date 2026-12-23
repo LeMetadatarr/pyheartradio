@@ -381,13 +381,27 @@ def test_an_episode_detail_without_the_episode_key_has_no_stream():
     assert {e.stream for e in client(answer).get_podcast_episodes(1)} == {""}
 
 
-def test_a_search_keeps_the_rest_when_the_station_details_fail(caplog):
+@pytest.mark.parametrize("status", [500, 429])
+def test_a_search_raises_when_every_station_detail_fails(status):
     def answer(url, params):
-        return reply("", 500) if "liveStations" in url else reply(body_for(url, params))
+        return reply("", status) if "liveStations" in url else reply(body_for(url, params))
+
+    assert raised("search", answer).status == status
+
+
+def test_a_search_names_the_station_details_that_failed():
+    def answer(url, params):
+        if "liveStations" in url:
+            return reply("", 500) if url.endswith("/2") else reply(STATION)
+        return reply({"results": {"stations": [{"id": 1}, {"id": 2}], "tracks": [{"id": 3}],
+                                  "artists": [], "playlists": [], "podcasts": []}})
 
     found = client(answer).search("jazz")
-    assert found.stations == [] and found.tracks and found.artists and found.playlists and found.podcasts
-    assert "500" in caplog.text
+    assert [s.id for s in found.stations] == [1] and found.failed == [2] and found.tracks
+
+
+def test_a_search_with_no_failure_names_none():
+    assert client(lambda u, p: reply(body_for(u, p))).search("jazz").failed == []
 
 
 @pytest.mark.parametrize("call", CALLS)
@@ -534,3 +548,59 @@ def test_a_bad_last_page_after_items_ends_the_list(caplog):
 def test_a_bad_only_page_raises():
     with pytest.raises(UnreadableReply):
         list(client(pages(page({}))).get_podcast_episodes(1))
+
+
+def test_unreadable_episodes_then_an_empty_page_raise():
+    with pytest.raises(UnreadableReply):
+        list(client(pages(page({}, next="a"), page())).get_podcast_episodes(1))
+
+
+@pytest.mark.parametrize("call", ["artist", "episodes"])
+def test_a_detail_of_an_empty_record_gives_the_record(call):
+    def answer(url, params):
+        detail = "artists/profiles" in url or "podcast/episodes/" in url
+        return reply({} if detail else body_for(url, params))
+
+    assert CALLS[call](client(answer))
+
+
+@pytest.mark.parametrize("call", CALLS)
+def test_a_reply_without_headers_and_status_code(call):
+    class Bare:
+        def raise_for_status(self):
+            raise requests.HTTPError("refused", response=self)
+
+    error = raised(call, lambda *a: Bare())
+    assert isinstance(error, Unavailable) and error.status is None
+
+
+def test_a_retry_after_that_is_a_number(waits):
+    class Waits(requests.Response):
+        def raise_for_status(self):
+            raise requests.HTTPError("slow down", response=self)
+
+    held = Waits()
+    held.status_code, held.headers = 429, {"Retry-After": 99}
+    assert raised("get_track", lambda *a: held).retry_after == 99.0
+
+
+@pytest.mark.parametrize("call", CALLS)
+def test_errno_and_code_pass_through_copies(call):
+    first = ConnectionResetError(104, "reset")
+    first.code = 56
+    error = raised(call, fail(first))
+    for other in (error, pickle.loads(pickle.dumps(error)), copy.copy(error), copy.deepcopy(error)):
+        assert (other.errno, other.strerror, other.code, str(other)) == (104, "reset", 56, str(error))
+
+
+@pytest.mark.parametrize("status", [404, 403, 500])
+def test_a_status_error_keeps_the_code(status):
+    class Refused(requests.Response):
+        def raise_for_status(self):
+            error = requests.HTTPError("refused", response=self)
+            error.code = 22
+            raise error
+
+    held = Refused()
+    held.status_code = status
+    assert raised("get_track", lambda *a: held).code == 22
