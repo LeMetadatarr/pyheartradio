@@ -18,7 +18,7 @@ An empty result means that iHeartRadio answered and has nothing. A failure raise
 | `AccessDenied` | 401 or 403 that is not a web page. Subclass of `Unavailable` | As `Unavailable` | `requests.HTTPError` |
 | `UnreadableReply` | A reply that is not readable JSON, or not of the layout that the call reads | `status`, `response` | `RuntimeError`; `requests.JSONDecodeError` for a reply that is not JSON; the error of the reading, such as `KeyError` |
 
-The error of `requests` is also the `__cause__`. `status` is `None` when there is no reply.
+The error of `requests` is also the `__cause__`. `status` is `None` when there is no reply. On `UnreadableReply`, `status` and `response` are set for a reply that is not readable JSON, and are `None` for a wrong layout.
 
 The calls with an ID are `get_now_playing`, `get_track`, `get_artist_albums`, `get_similar_artists` and `get_podcast_episodes`. A 404 raises `Unavailable` for a search, for a detail request, for a later page of episodes, and when it is a web page. `retry_after` is `None` when the reply gives no wait.
 
