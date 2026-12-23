@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.5a1](https://github.com/LeMetadatarr/pyheartradio/tree/0.1.5a1) (2026-12-23)
+
+[Full Changelog](https://github.com/LeMetadatarr/pyheartradio/compare/0.1.4a1...0.1.5a1)
+
+**Merged pull requests:**
+
+- fix: raise when a station detail failed and the search has nothing [\#29](https://github.com/LeMetadatarr/pyheartradio/pull/29) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.1.4a1](https://github.com/LeMetadatarr/pyheartradio/tree/0.1.4a1) (2026-12-23)
 
 [Full Changelog](https://github.com/LeMetadatarr/pyheartradio/compare/0.1.3a2...0.1.4a1)
