@@ -7,7 +7,7 @@ Demonstrates three patterns:
 2. Artist   → EntityRole.ARTIST  + Signals → cross-provider resolution
 3. Podcast  → EntityRole.CHANNEL + episode stream URLs
 
-Requires:  pip install metadatarr mediavocab
+Requires:  uv pip install --prerelease=allow metadatarr mediavocab
 
 Run:
     python examples/metadatarr_bridge.py
