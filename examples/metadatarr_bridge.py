@@ -60,7 +60,7 @@ def artist_to_provider_match(artist: Artist) -> "ProviderMatch | None":
     """Wrap a pyheartradio Artist as a ProviderMatch for metadatarr."""
     if not HAS_METADATARR:
         return None
-    signals = Signals(**artist.to_signals())
+    signals = Signals(**artist.to_signals(strict=True))
     external_ids = ExternalIds.from_dict(artist.to_external_ids())
     entity = ProviderEntity(
         role=EntityRole.ARTIST,

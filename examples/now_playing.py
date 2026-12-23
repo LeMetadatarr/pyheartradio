@@ -44,10 +44,10 @@ print()
 print("First station as metadatarr Signals:")
 np = client.get_now_playing(stations[0].id)
 if np and np.title:
-    sig = np.to_signals()
+    sig = np.to_signals(strict=True)
     for k, v in sig.items():
         print(f"  {k}: {v!r}")
     print()
-    print("  → pass to Signals(**np.to_signals()) for cross-provider resolution")
+    print("  → pass to Signals(**np.to_signals(strict=True)) for cross-provider resolution")
 else:
     print("  (no track data available right now)")

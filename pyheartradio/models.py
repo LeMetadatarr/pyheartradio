@@ -11,8 +11,10 @@ helpers are provided on every model:
   ``ExternalIds.streams`` surfaces it as a playable
   ``Stream(platform="radio")`` entry.
 
-- :meth:`to_signals` — returns a ``Dict[str, Any]`` compatible with
-  the :class:`mediavocab.models.signals.Signals` constructor.
+- :meth:`to_signals` — returns a ``Dict[str, Any]`` of signals. With
+  ``strict=True`` it has only the fields of
+  :class:`mediavocab.models.signals.Signals`: the duration is ``runtime``,
+  and there is no ``album``.
 """
 from __future__ import annotations
 
@@ -52,8 +54,8 @@ class Station:
             out["stream_url"] = self.stream
         return out
 
-    def to_signals(self) -> Dict[str, Any]:
-        """Signals dict compatible with ``Signals(**station.to_signals())``."""
+    def to_signals(self, strict: bool = False) -> Dict[str, Any]:
+        """Signals dict compatible with ``Signals(**station.to_signals(strict=True))``."""
         return {"title": self.title, "medium": "radio"}
 
 
@@ -77,14 +79,16 @@ class NowPlaying:
     image: str = ""
     duration: Optional[int] = None  # seconds
 
-    def to_signals(self) -> Dict[str, Any]:
+    def to_signals(self, strict: bool = False) -> Dict[str, Any]:
         sig: Dict[str, Any] = {"medium": "music"}
         if self.title:
             sig["title"] = self.title
         if self.artist:
             sig["artist"] = self.artist
+        if self.album and not strict:
+            sig["album"] = self.album
         if self.duration is not None:
-            sig["runtime"] = self.duration
+            sig["runtime" if strict else "duration"] = self.duration
         return sig
 
     def to_external_ids(self) -> Dict[str, str]:
@@ -119,7 +123,7 @@ class Album:
             out["iheart_artist_id"] = str(self.artist_id)
         return out
 
-    def to_signals(self) -> Dict[str, Any]:
+    def to_signals(self, strict: bool = False) -> Dict[str, Any]:
         sig: Dict[str, Any] = {"title": self.title, "medium": "music"}
         if self.artist:
             sig["artist"] = self.artist
@@ -144,7 +148,7 @@ class Podcast:
     def to_external_ids(self) -> Dict[str, str]:
         return {"iheart_podcast_id": str(self.id)}
 
-    def to_signals(self) -> Dict[str, Any]:
+    def to_signals(self, strict: bool = False) -> Dict[str, Any]:
         return {"title": self.title, "medium": "podcast"}
 
 
@@ -172,10 +176,10 @@ class PodcastEpisode:
             out["stream_url"] = self.stream
         return out
 
-    def to_signals(self) -> Dict[str, Any]:
+    def to_signals(self, strict: bool = False) -> Dict[str, Any]:
         sig: Dict[str, Any] = {"title": self.title, "medium": "podcast"}
         if self.duration is not None:
-            sig["runtime"] = self.duration
+            sig["runtime" if strict else "duration"] = self.duration
         return sig
 
 
@@ -207,10 +211,12 @@ class Track:
             out["iheart_artist_id"] = str(self.artist_id)
         return out
 
-    def to_signals(self) -> Dict[str, Any]:
+    def to_signals(self, strict: bool = False) -> Dict[str, Any]:
         sig: Dict[str, Any] = {"title": self.title, "medium": "music"}
         if self.artist:
             sig["artist"] = self.artist
+        if self.album and not strict:
+            sig["album"] = self.album
         return sig
 
 
@@ -232,7 +238,7 @@ class Artist:
     def to_external_ids(self) -> Dict[str, str]:
         return {"iheart_artist_id": str(self.id)}
 
-    def to_signals(self) -> Dict[str, Any]:
+    def to_signals(self, strict: bool = False) -> Dict[str, Any]:
         return {"title": self.title, "medium": "music"}
 
 
@@ -253,7 +259,7 @@ class Playlist:
     def to_external_ids(self) -> Dict[str, str]:
         return {"iheart_playlist_id": str(self.id)}
 
-    def to_signals(self) -> Dict[str, Any]:
+    def to_signals(self, strict: bool = False) -> Dict[str, Any]:
         return {"title": self.title, "medium": "music"}
 
 

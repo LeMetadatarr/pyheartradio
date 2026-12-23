@@ -108,7 +108,7 @@ print(episode.to_signals())
 ```text
 60
 {'iheart_episode_id': '9', 'iheart_podcast_id': '4'}
-{'title': 'Example', 'medium': 'podcast', 'runtime': 60}
+{'title': 'Example', 'medium': 'podcast', 'duration': 60}
 ```
 
 ---

@@ -36,14 +36,16 @@ for stream in ids.streams:
 
 ## Signals
 
-`to_signals()` returns `title` (not always for `NowPlaying`) and `medium`: `radio`, `podcast` or `music`. It adds `artist`, `runtime` or `year` when the model has them. `runtime` is the duration in seconds. `mediavocab.models.signals.Signals` takes the dictionary as it is. It has no field for an album: read `.album` of the model.
+`to_signals()` returns `title` (not always for `NowPlaying`) and `medium`: `radio`, `podcast` or `music`. It adds `artist`, `album`, `duration` or `year` when the model has them.
+
+`to_signals(strict=True)` gives only the fields of `mediavocab.models.signals.Signals`: the duration is `runtime`, in seconds, and there is no `album`. Give this form to `Signals`.
 
 ```py
 from mediavocab.models.signals import Signals
 from pyheartradio.models import Track
 
 track = Track(id=5, title="Example Song", artist="Example Artist", album="Example Album")
-print(Signals(**track.to_signals()).artist)   # Example Artist
+print(Signals(**track.to_signals(strict=True)).artist)   # Example Artist
 ```
 
 ## A match for metadatarr
@@ -58,7 +60,7 @@ from metadatarr.resolve.entities import EntityRole, ProviderEntity
 from pyheartradio.models import Artist
 
 artist = Artist(id=100, title="Example Artist")
-signals = Signals(**artist.to_signals())
+signals = Signals(**artist.to_signals(strict=True))
 ids = ExternalIds.from_dict(artist.to_external_ids())
 match = ProviderMatch(
     provider="iheart", confidence=0.7, signals=signals, external_ids=ids,
