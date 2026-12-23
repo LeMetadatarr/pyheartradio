@@ -86,7 +86,7 @@ def _built(raws: list, build) -> list:
 
 def _retry_after(response) -> Optional[float]:
     """The ``Retry-After`` of *response* in seconds, given as such or as a date."""
-    value = response.headers.get("Retry-After")
+    value = (response.headers or {}).get("Retry-After")
     if value is None:
         return None
     if value.strip().isdecimal():
@@ -150,6 +150,9 @@ class IHeartRadio:
             except OSError as exc:  # the errors of requests
                 if isinstance(exc, ValueError):  # a malformed URL or header
                     raise
+                reply = getattr(exc, "response", None)
+                if (getattr(reply, "status_code", None) or 0) >= 400:  # raised by a hook
+                    raise refused(url, reply, exc, _retry_after(reply), isinstance(url, _ItemURL)) from exc
                 raise request_failed(url, exc) from exc
             if allow and resp.status_code in allow:
                 return resp
@@ -544,11 +547,23 @@ class IHeartRadio:
                 raise also(UnreadableReply, AttributeError)(message) from exc
 
         params, seen, left = None, set(), max_results
+        given = unreadable = 0
         while left is None or left > 0:
             res = self._get(_ItemURL(url) if params is None else url, params)
             listed = _listed(res, "data")
-            raws = _built(listed, _record)[:left]
+            links = res.get("links") or {}
+            page = links.get("next") if isinstance(links, dict) else links
+            try:
+                raws, unreadable = _built(listed, _record)[:left], 0
+            except UnreadableReply as exc:
+                unreadable += 1
+                # one such page is passed over; two in a row would flood the API
+                if unreadable > 1 or not (page or given):
+                    raise
+                raws = []
+                LOG.warning("%s: no episode of a page can be read: %s", url, exc)
             for raw, stream in self._parallel(fetch, raws):
+                given += 1
                 yield PodcastEpisode(
                     id=raw["id"],
                     podcast_id=podcast_id,
@@ -560,8 +575,6 @@ class IHeartRadio:
                 )
             if left is not None:
                 left -= len(raws)
-            links = res.get("links") or {}
-            page = links.get("next") if isinstance(links, dict) else links
             if not listed or not page:
                 return
             if not isinstance(links, dict) or not isinstance(page, (str, int)):

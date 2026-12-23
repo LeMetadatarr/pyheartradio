@@ -30,6 +30,8 @@ A result that cannot be read is skipped with a warning. When no result of a list
 
 Each request can wait up to two times 60 seconds after a 429, and a call that sends several requests can wait more.
 
+A page of episodes with no readable episode is passed over with a warning when a next page follows, or when it is the last page and episodes came before. Two such pages in a row raise.
+
 The fields of an artist profile vary. A profile is refused only when it is no record, or when it holds an error and no data.
 
 ## By version
